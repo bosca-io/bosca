@@ -65,6 +65,18 @@ class GuideTemplateStepModuleControllerCoverageTest {
     // ---------- metadata ----------
 
     @Test
+    fun `modules on the same step batch by their own document and version`() {
+        val parentId = UUID.random()
+        val firstDocument = UUID.random()
+        val secondDocument = UUID.random()
+        val first = stepModule(metadataId = parentId, templateMetadataId = firstDocument, templateMetadataVersion = 3)
+        val second = stepModule(metadataId = parentId, templateMetadataId = secondDocument)
+
+        assertEquals(MetadataCacheKeyId(firstDocument, 3), first.templateMetadataKey)
+        assertEquals(MetadataCacheKeyId(secondDocument, 1), second.templateMetadataKey)
+    }
+
+    @Test
     fun `metadata sets filter and delegates to batched service`() = runTest {
         val key = MetadataCacheKeyId(UUID.random(), 1)
         val batch = Batch<MetadataCacheKeyId, Metadata>(listOf(key))
