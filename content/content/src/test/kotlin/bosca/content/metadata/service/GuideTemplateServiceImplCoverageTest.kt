@@ -11,6 +11,7 @@ import bosca.cache.RequestCacheSerializerImpl
 import bosca.cache.asCoroutineContext
 import bosca.content.metadata.model.GuideTemplateInput
 import bosca.content.metadata.model.GuideTemplateStepInput
+import bosca.content.metadata.model.GuideTemplateStepModuleInput
 import bosca.content.metadata.model.GuideType
 import bosca.content.metadata.model.Metadata
 import bosca.content.metadata.model.MetadataCacheKeyId
@@ -151,14 +152,7 @@ class GuideTemplateServiceImplCoverageTest {
         }
     }
 
-    /**
-     * Seeds a guide_template_step_modules row directly, returning the generated module id.
-     *
-     * The generated GuideTemplateStepModuleRepository.add query omits the `step` column,
-     * so the service's addModule / saveTemplate module path cannot populate the NOT NULL
-     * `step` column (primary-key member with no default). Seeding the row here satisfies the
-     * real schema and lets the read / reorder / remove / batch service methods be exercised.
-     */
+    /** Seeds a step module with an explicit sort value for the reordering test. */
     private suspend fun insertStepModule(
         metadataId: UUID,
         version: Int,
@@ -257,10 +251,7 @@ class GuideTemplateServiceImplCoverageTest {
                         type = GuideType.CALENDAR_PROGRESS,
                         steps = listOf(
                             GuideTemplateStepInput(
-                                // Modules are seeded via raw SQL below; the generated
-                                // GuideTemplateStepModuleRepository.add query omits the NOT NULL
-                                // `step` column, so saveTemplate cannot persist modules itself.
-                                modules = emptyList(),
+                                modules = listOf(GuideTemplateStepModuleInput(moduleTemplate, 1)),
                                 templateMetadataId = stepTemplateA,
                                 templateMetadataVersion = 1,
                             ),
@@ -287,8 +278,6 @@ class GuideTemplateServiceImplCoverageTest {
             assertEquals(listOf(stepTemplateA, stepTemplateB), steps.map { it.templateMetadataId })
 
             val firstStepId = steps.first().id
-            // Seed a module row directly (saveTemplate cannot persist modules — see insertStepModule).
-            insertStepModule(templateId, 1, firstStepId, moduleTemplate, 1, sort = 0)
 
             // getTemplateStep for an existing step, and a missing step
             val fetchedStep = withRequest { service.getTemplateStep(templateId, 1, firstStepId) }
@@ -296,13 +285,14 @@ class GuideTemplateServiceImplCoverageTest {
             val missingStep = withRequest { service.getTemplateStep(templateId, 1, 999_999L) }
             assertNull(missingStep)
 
-            // NOTE: Reading modules back (getTemplateStepModules / getTemplateStepModule /
-            // getTemplateModule) is unreachable here: the generated `select *` mapper for
-            // GuideTemplateStepModule looks up its `metadataId` property by the literal column
-            // name "metadataId" (the model omits @ColumnName("metadata_id")), which the real
-            // Postgres ResultSet never contains ("column name metadataId was not found").
-            // The seed above and the step reads above are exercised; module reads are asserted
-            // only where the row set is empty (see the batch/reorder tests).
+            val module = withRequest { service.getTemplateStepModules(templateId, 1, firstStepId) }.single()
+            assertEquals(templateId, module.metadataId)
+            assertEquals(firstStepId, module.step)
+            assertEquals(moduleTemplate, module.templateMetadataId)
+            val moduleId = assertNotNull(module.id)
+            assertEquals(moduleId, withRequest { service.getTemplateStepModule(templateId, 1, firstStepId, moduleId) }.id)
+            assertEquals(moduleId, withRequest { service.getTemplateModule(templateId, 1, moduleId) }?.id)
+            assertTrue(withRequest { service.getTemplateStepModules(templateId, 1, steps.last().id) }.isEmpty())
         }
 
     @Test
@@ -472,7 +462,7 @@ class GuideTemplateServiceImplCoverageTest {
         }
 
     @Test
-    fun `removeModule deletes a seeded module`() =
+    fun `addModule attaches to the requested step and removeModule deletes it`() =
         runTest(timeout = kotlin.time.Duration.parse("60s")) {
             val id = createTemplate()
             val stepMetadata = UUID.random()
@@ -483,17 +473,14 @@ class GuideTemplateServiceImplCoverageTest {
             withRequest { service.addStep(metadata(id), stepMetadata, 1) }
             val stepId = withRequest { service.getTemplateSteps(id, 1) }.first().id
 
-            // service.addModule drives the defective repository insert (it omits the NOT NULL
-            // `step` column), so the module row is seeded directly to exercise removeModule.
-            // The seed helper returns the generated module id, so we don't need the (broken)
-            // getTemplateStepModules read to obtain it — that read's `select *` mapper looks up
-            // "metadataId" (no @ColumnName on the model), which the real ResultSet lacks.
-            val moduleId = insertStepModule(id, 1, stepId, moduleMetadata, 1, sort = 0)
-            assertEquals(1, countStepModules(id, 1, stepId))
+            withRequest { service.addModule(metadata(id), stepId, moduleMetadata, 1) }
+            val module = withRequest { service.getTemplateStepModules(id, 1, stepId) }.single()
+            assertEquals(moduleMetadata, module.templateMetadataId)
+            assertEquals(stepId, module.step)
+            val moduleId = assertNotNull(module.id)
 
             withRequest { service.removeModule(metadata(id), stepId, moduleId) }
-            // Verify the delete via a raw-SQL count instead of the unreadable service getter.
-            assertEquals(0, countStepModules(id, 1, stepId))
+            assertTrue(withRequest { service.getTemplateStepModules(id, 1, stepId) }.isEmpty())
         }
 
     // ── reorder ──────────────────────────────────────────────────────────────
@@ -531,7 +518,7 @@ class GuideTemplateServiceImplCoverageTest {
         }
 
     @Test
-    fun `reorderModules resorts modules within a step and no-ops when empty`() =
+    fun `reorderModules is a no-op for an empty step`() =
         runTest(timeout = kotlin.time.Duration.parse("60s")) {
             val id = createTemplate()
             val stepMetadata = UUID.random()
@@ -542,19 +529,10 @@ class GuideTemplateServiceImplCoverageTest {
             insertMetadata(m2, "M2")
             withRequest { service.addStep(metadata(id), stepMetadata, 1) }
             val stepId = withRequest { service.getTemplateSteps(id, 1) }.first().id
-            // Seed the two module rows directly; service.addModule drives the defective repository
-            // insert (it omits the NOT NULL `step` column) and cannot persist modules.
             insertStepModule(id, 1, stepId, m1, 1, sort = 0)
             insertStepModule(id, 1, stepId, m2, 1, sort = 1)
             assertEquals(2, countStepModules(id, 1, stepId))
 
-            // NOTE: reorderModules over a POPULATED step is unreachable: it reads the modules via
-            // getByMetadataIdAndVersionAndStep, whose generated `select *` mapper looks up the
-            // "metadataId" column (the model omits @ColumnName("metadata_id")) which the real
-            // ResultSet never returns. Only the empty-step branch below is drivable.
-
-            // Empty step (no modules) — the read returns zero rows, so the mapper loop and the
-            // reorder loop body never run; this exercises reorderModules' no-op path safely.
             withRequest { service.reorderModules(metadata(id), 777_777L, emptyList()) }
         }
 
@@ -647,7 +625,7 @@ class GuideTemplateServiceImplCoverageTest {
             assertNull(batch.getData(absentKey))
         }
 
-    /** Counts guide_template_step_modules rows for a step via raw SQL (the service getter is unreadable). */
+    /** Counts module rows for a step independently of the service. */
     private suspend fun countStepModules(metadataId: UUID, version: Int, step: Long): Int {
         val cm = ConnectionManager(connectionPool)
         val count = withContext(cm.asCoroutineContext()) {

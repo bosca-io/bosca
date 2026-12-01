@@ -1,10 +1,13 @@
 package bosca.pool
 
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.TimeoutException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,6 +22,7 @@ class GenericConnectionPoolTest {
     private class Factory(override val maxConnections: Int) : PoolableConnectionFactory<Connection> {
         var nextId = 0
         var createFailure: Throwable? = null
+        var beforeCreate: suspend () -> Unit = {}
         var validateFailure: Throwable? = null
         var destroyFailure: Throwable? = null
         val created = mutableListOf<Connection>()
@@ -26,6 +30,7 @@ class GenericConnectionPoolTest {
 
         override suspend fun create(): Connection {
             createFailure?.let { throw it }
+            beforeCreate()
             return Connection(++nextId).also(created::add)
         }
 
@@ -80,7 +85,41 @@ class GenericConnectionPoolTest {
             assertEquals(0, pool.createdConnections)
             factory.createFailure = null
             val held = pool.obtain()
-            assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { pool.obtain() }
+            assertFailsWith<TimeoutException> { pool.obtain() }
+            assertEquals(1, pool.activeConnections)
+            assertEquals(1, pool.createdConnections)
+            pool.release(held)
+        } finally {
+            pool.close()
+        }
+    }
+
+    @Test
+    fun `create timeout releases the connection slot`() = runBlocking {
+        val factory = Factory(maxConnections = 1).apply { beforeCreate = { awaitCancellation() } }
+        val pool = GenericConnectionPool(factory, createTimeoutMs = 25)
+        try {
+            assertFailsWith<TimeoutException> { pool.obtain() }
+            assertEquals(0, pool.createdConnections)
+            assertEquals(0, pool.activeConnections)
+
+            factory.beforeCreate = {}
+            pool.release(pool.obtain())
+        } finally {
+            pool.close()
+        }
+    }
+
+    @Test
+    fun `a caller timeout still cancels a pending acquisition`() = runBlocking {
+        val pool = GenericConnectionPool(Factory(maxConnections = 1))
+        try {
+            val held = pool.obtain()
+            assertFailsWith<TimeoutCancellationException> {
+                withTimeout(25) { pool.obtain() }
+            }
+            pool.release(held)
+            assertSame(held, pool.obtain())
             pool.release(held)
         } finally {
             pool.close()
