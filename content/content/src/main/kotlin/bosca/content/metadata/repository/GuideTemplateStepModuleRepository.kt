@@ -8,7 +8,7 @@ import bosca.serialization.UUID
 @Repository
 interface GuideTemplateStepModuleRepository {
 
-    @Query("insert into guide_template_step_modules (metadata_id, version, id, template_metadata_id, template_metadata_version, sort) values (:metadataId, :version, :id, :templateMetadataId, :templateMetadataVersion, :sort) returning *")
+    @Query("insert into guide_template_step_modules (metadata_id, version, step, template_metadata_id, template_metadata_version, sort) values (:metadataId, :version, :step, :templateMetadataId, :templateMetadataVersion, :sort) returning *")
     suspend fun add(stepModule: GuideTemplateStepModule): GuideTemplateStepModule
 
     @Query("select * from guide_template_step_modules where metadata_id = :id and version = :version and step = :step order by sort")
