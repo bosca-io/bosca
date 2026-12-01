@@ -6,9 +6,13 @@ import bosca.cache.CacheManager
 import bosca.cache.RequestCacheSerializer
 import bosca.db.ConnectionPool
 import bosca.di.ProviderRegistry
+import bosca.di.asProvider
 import bosca.di.provides
 import bosca.lock.DistributedLock
 import bosca.lock.DistributedLockFactory
+import bosca.observability.ErrorCapture
+import bosca.pool.GenericConnectionPool
+import bosca.pool.PoolableConnectionFactory
 import bosca.serialization.UUID
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -20,12 +24,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -279,6 +285,40 @@ class JobRunnerTest {
     }
 
     // ----- dequeue error handling -----
+
+    @Test
+    fun `the worker resumes polling after a connection pool timeout`() = runBlocking {
+        val factory = mockk<PoolableConnectionFactory<Any>>(relaxed = true) {
+            every { maxConnections } returns 1
+            coEvery { create() } returns Any()
+            every { isAlive(any()) } returns true
+        }
+        val pool = GenericConnectionPool(factory, acquireTimeoutMs = 25)
+        val held = pool.obtain()
+        val timeout = CompletableDeferred<Throwable>()
+        val errors = ErrorCapture { failure, _, _ -> timeout.complete(failure) }
+        val completed = CompletableDeferred<Unit>()
+        provides<ProceedExecutor> { ProceedExecutor(AtomicInteger()) }
+        val job = newJob(ProceedExecutor::class)
+        val handed = AtomicBoolean(false)
+        coEvery { queue.dequeue() } coAnswers {
+            pool.release(pool.obtain())
+            if (handed.compareAndSet(false, true)) job else null
+        }
+        coEvery { queue.checkin(any(), any()) } returns true
+        coEvery { queue.markComplete(job) } coAnswers { completed.complete(Unit) }
+
+        val runner = JobRunner(queue, 1, lockFactory, errors.asProvider())
+        runner.run()
+        try {
+            assertIs<TimeoutException>(withTimeout(5.seconds) { timeout.await() })
+            pool.release(held)
+            withTimeout(5.seconds) { completed.await() }
+        } finally {
+            runner.shutdown()
+            pool.close()
+        }
+    }
 
     @Test
     fun `does not dequeue another locked job while all workers are busy`() = runBlocking {
