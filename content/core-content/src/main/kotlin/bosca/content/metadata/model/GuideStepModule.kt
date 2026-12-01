@@ -7,7 +7,7 @@ import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-@BatchKey(type = MetadataCacheKeyId::class)
+@BatchKey(property = "moduleMetadataKey")
 @Serializable
 class GuideStepModule(
     val id: Long = 0,
@@ -23,6 +23,12 @@ class GuideStepModule(
     val moduleMetadataVersion: Int?,
     val sort: Int
 ): MetadataCacheKeyable {
+
+    val moduleMetadataKey: MetadataCacheKeyId
+        get() = MetadataCacheKeyId(
+            requireNotNull(moduleMetadataId) { "Guide module has no metadata" },
+            moduleMetadataVersion ?: 1,
+        )
 
     override val key: String? = null
 }
