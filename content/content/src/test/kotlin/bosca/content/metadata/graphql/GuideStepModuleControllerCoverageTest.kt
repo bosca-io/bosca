@@ -68,6 +68,18 @@ class GuideStepModuleControllerCoverageTest {
     // ---------- metadata ----------
 
     @Test
+    fun `modules on one guide step resolve their own versioned documents`() {
+        val guide = UUID.random()
+        val firstDocument = UUID.random()
+        val secondDocument = UUID.random()
+        val first = stepModule(metadataId = guide, moduleMetadataId = firstDocument, moduleMetadataVersion = 2)
+        val second = stepModule(metadataId = guide, moduleMetadataId = secondDocument)
+
+        assertEquals(MetadataCacheKeyId(firstDocument, 2), first.moduleMetadataKey)
+        assertEquals(MetadataCacheKeyId(secondDocument, 1), second.moduleMetadataKey)
+    }
+
+    @Test
     fun `metadata sets batch filter and delegates to service`() = runTest {
         val key = MetadataCacheKeyId(UUID.random(), 1, null, 1L)
         val batch = Batch<MetadataCacheKeyId, Metadata>(listOf(key))
