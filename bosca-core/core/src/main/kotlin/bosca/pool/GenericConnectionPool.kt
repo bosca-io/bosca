@@ -14,7 +14,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 class GenericConnectionPool<T>(
@@ -78,12 +80,12 @@ class GenericConnectionPool<T>(
                 return@withContext null
             }
             val connection = withContext(poolDispatcher) {
-                withTimeout(createTimeoutMs) {
+                withTimeoutOrNull(createTimeoutMs) {
                     log.debug("[$name] Creating a new connection")
                     val connection = factory.create()
                     log.debug("[$name] New connection created")
                     connection
-                }
+                } ?: throw TimeoutException("[$name] Timed out creating a connection after ${createTimeoutMs}ms")
             }
             allConnectionsMutex.withLock {
                 allConnections.add(connection)
@@ -137,6 +139,11 @@ class GenericConnectionPool<T>(
         }
     }
 
+    /**
+     * Borrows a connection from the pool.
+     *
+     * @throws TimeoutException if the pool's creation or acquisition deadline expires.
+     */
     suspend fun obtain(): T {
         availableConnections.tryReceive().getOrNull()?.let { connection ->
             if (factory.isAlive(connection)) {
@@ -153,7 +160,8 @@ class GenericConnectionPool<T>(
 
         val connection = try {
             waitingOnConnection.incrementAndGet()
-            withTimeout(acquireTimeoutMs) { availableConnections.receive() }
+            withTimeoutOrNull(acquireTimeoutMs) { availableConnections.receive() }
+                ?: throw TimeoutException("[$name] Timed out waiting ${acquireTimeoutMs}ms for a connection")
         } finally {
             waitingOnConnection.decrementAndGet()
         }
