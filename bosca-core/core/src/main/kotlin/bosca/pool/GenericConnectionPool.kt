@@ -3,6 +3,7 @@ package bosca.pool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +11,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -33,7 +36,10 @@ class GenericConnectionPool<T>(
 
     private val allConnectionsMutex = Mutex()
     private val allConnections = mutableSetOf<T>()
-    private val availableConnections = Channel<T>(capacity = factory.maxConnections)
+    private val availableConnections: Channel<T> = Channel(
+        capacity = factory.maxConnections,
+        onUndeliveredElement = ::returnUndeliveredConnection,
+    )
     private val waitingOnConnection = AtomicInteger()
 
     private val poolDispatcher = Dispatchers.IO
@@ -55,6 +61,14 @@ class GenericConnectionPool<T>(
     val createdConnections: Int get() = createdConnectionCount.get()
 
     val activeConnections: Int get() = activeConnectionCount.get()
+
+    private fun returnUndeliveredConnection(connection: T) {
+        // A cancelled receiver never borrowed this connection. Closed pools destroy it in close().
+        val returned = availableConnections.trySend(connection)
+        if (returned.isFailure && !returned.isClosed) {
+            log.error("[$name] No room to return an undelivered connection")
+        }
+    }
 
     private suspend fun validateIdleConnections() = withContext(NonCancellable) {
         repeat(createdConnections) {
@@ -144,6 +158,7 @@ class GenericConnectionPool<T>(
      *
      * @throws TimeoutException if the pool's creation or acquisition deadline expires.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun obtain(): T {
         availableConnections.tryReceive().getOrNull()?.let { connection ->
             if (factory.isAlive(connection)) {
@@ -160,8 +175,12 @@ class GenericConnectionPool<T>(
 
         val connection = try {
             waitingOnConnection.incrementAndGet()
-            withTimeoutOrNull(acquireTimeoutMs) { availableConnections.receive() }
-                ?: throw TimeoutException("[$name] Timed out waiting ${acquireTimeoutMs}ms for a connection")
+            select {
+                availableConnections.onReceive { it }
+                onTimeout(acquireTimeoutMs) {
+                    throw TimeoutException("[$name] Timed out waiting ${acquireTimeoutMs}ms for a connection")
+                }
+            }
         } finally {
             waitingOnConnection.decrementAndGet()
         }
