@@ -5,7 +5,7 @@
 {{- if not (has $family (list "codex" "claude")) }}{{ fail "global.kit.harness must be codex or claude" }}{{ end -}}
 {{- $catalog := (index .Subcharts "bosca-common").Files.Get "files/kit-images.json" | fromJson -}}
 {{- $runtime := mergeOverwrite (deepCopy (index $catalog $family | default dict)) ($kit.runtime | default dict) -}}
-{{- $image := required "Use a released chart with bundled Kit image metadata, or set global.kit.runtime.image" $runtime.image -}}
+{{- $image := required "Set global.kit.runtime.image to a digest-pinned image when the chart has no catalog entry for the selected Kit harness" $runtime.image -}}
 {{- if .Values.global.imageRegistry }}{{ $image = printf "%s/%s" (trimSuffix "/" .Values.global.imageRegistry) (last (splitList "/" $image)) }}{{ end -}}
 {{- $_ := set $runtime "image" $image -}}
 {{- toYaml $runtime -}}

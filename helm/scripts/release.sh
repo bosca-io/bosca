@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 fail() { echo "Release failed: $*" >&2; exit 1; }
-[[ "$COMMAND" == package || "$COMMAND" == publish ]] || fail "Usage: bash release.sh package --version VERSION --output DIRECTORY [--charts DIRECTORY] | publish --output DIRECTORY [--repo URL] [--oci URL]"
+[[ "$COMMAND" == package || "$COMMAND" == publish ]] || fail "Usage: bash release.sh package --version VERSION --output DIRECTORY [--charts DIRECTORY] [--kit-images FILE] | publish --output DIRECTORY [--repo URL] [--oci URL]"
 [[ -n "$OUTPUT" ]] || fail "Set --output"
 if [[ "$COMMAND" == package ]]; then
   [[ -n "$VERSION" ]] || fail "Set --version to the Git release tag"
@@ -125,12 +125,7 @@ package_charts() {
     rm -rf "${chart_yaml%/Chart.yaml}/charts"
   done
   python3 "$SCRIPT_DIR/release-metadata.py" stage "$TEMP/charts" "$VERSION"
-  if [[ -d "$TEMP/charts/bosca-common/files" ]]; then
-    if [[ -z "$KIT_IMAGES" ]]; then
-      KIT_IMAGES="$TEMP/kit-images.json"
-      node "$SCRIPT_DIR/kit-images.mjs" "$VERSION" "$KIT_IMAGES"
-    fi
-    node "$SCRIPT_DIR/kit-images.mjs" --verify "$VERSION" "$KIT_IMAGES"
+  if [[ -n "$KIT_IMAGES" && -d "$TEMP/charts/bosca-common/files" ]]; then
     cp "$KIT_IMAGES" "$TEMP/charts/bosca-common/files/kit-images.json"
   fi
   for chart_yaml in "$TEMP/charts"/*/Chart.yaml; do

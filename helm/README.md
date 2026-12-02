@@ -21,15 +21,35 @@ constraints that still select the former independent `0.1.x` chart releases.
 
 ## Kit
 
-Published `bosca-services` charts include Kit's image pins, native versions, and
-workload defaults. Add this to the normal services values and upgrade the release:
+Kit is disabled by default. To enable it, select a harness and supply its runtime
+metadata in your services values. Use the compatibility record from the runtime
+image release. For Codex, the values look like this:
 
 ```yaml
 global:
   kit:
     enabled: true
     harness: codex
+    runtime:
+      image: "ghcr.io/bosca-io/kit-codex-runtime@sha256:<linux-amd64-manifest-digest>"
+      imageId: "sha256:<image-config-digest>"
+      versions:
+        cli: "<cli.version>"
+        adapter: "<adapter-version>"
+        harness: "<harness-version>"
+        statePolicy: "codex-home-v1"
+        transport: 1
+        acp: 1
+        archive: 1
 ```
+
+Use `image.digestReference` to find the image in the registry your cluster pulls
+from. If the reference points to an image index, pin its Linux AMD64 manifest
+digest. Set `imageId` to `image.localId`. Copy the CLI version and the runtime's
+state policy, transport, ACP, and archive versions from the record. For
+`adapter` and `harness`, use the version following the last `@` in each record
+field. If the chart bundles a catalog for the selected harness, you can omit
+the `runtime` values.
 
 Codex uses `openai-token/token`; Claude uses `anthropic-token/token`. Select
 `harness: claude` or override `global.kit.providerSecret.name` and `.key` to use
@@ -65,19 +85,11 @@ remote MCP registrations assigned to the session's agent, and the `egressHosts`
 list in the private `kit.harness` policy. It refuses other destinations that
 resolve to private, loopback, link-local, shared or other non-public addresses.
 The policies take effect only with a network plugin that enforces NetworkPolicy.
-The proxy image tag defaults to the CLI release of the bundled Kit runtime and
+The proxy image tag defaults to the CLI release of the configured Kit runtime and
 uses the controller's `imagePullSecrets`; `global.kit.egress` accepts `replicas`,
 `resources`, `image`, `imagePullSecrets`, `nodeSelector` and `tolerations`.
 Installing `bosca-kubernetes-controller` without the umbrella chart renders no
 proxy or policies.
-
-Before packaging the charts, publish both `ghcr.io/bosca-io/kit-codex-runtime`
-and `ghcr.io/bosca-io/kit-claude-runtime` with the release tag and public pull
-access. Packaging reads the images' immutable identities and `io.bosca.kit.versions`
-labels and embeds them in `bosca-common`; operators do not maintain version or
-kubelet-identity copies. Source-chart/custom-image development can supply
-`global.kit.runtime` metadata. `release.sh package --kit-images FILE` accepts a
-validated pre-resolved catalog for offline packaging tests or an alternate build.
 
 ## Controller-managed TensorFlow Serving
 
@@ -453,11 +465,11 @@ existing Git tag. Packaging requires that tag's bare semantic version, such as
 dependency. The same version identifies the HTTP Helm package and OCI tag;
 checked-in chart versions are only development defaults.
 
-Publish that tag's Codex and Claude runtime images before running the chart
-release. Packaging reads their deployment metadata once and fails if an image
-is unavailable or does not match the release. If the release event starts the
-chart job before the images are published, rerun the chart release after the
-image jobs finish.
+The standard chart release can run independently of the Kit runtime image
+releases. To bundle Kit defaults in a custom chart release, pass a local
+`--kit-images FILE` to `release.sh package`. The file is a JSON object keyed by
+harness name (`codex` or `claude`) with the same `image`, `imageId`, and `versions`
+fields as `global.kit.runtime`. Packaging copies the catalog into `bosca-common`.
 
 Bosca application `appVersion` defaults and explicit Bosca image tags (including
 the model loader init container) also use the release tag. Bosca images are identified

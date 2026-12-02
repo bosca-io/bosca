@@ -59,6 +59,24 @@ class ReleaseVersionsTest(unittest.TestCase):
         return run("helm", "template", "test", str(self.package(name)),
                    "--set", "global.domain=example.com", *settings)
 
+    def test_default_package_skips_runtime_image_lookup(self):
+        bin_dir = self.root / "no-image-lookup-bin"
+        bin_dir.mkdir()
+        docker = bin_dir / "docker"
+        docker.write_text("#!/bin/sh\necho 'Packaging must not call Docker' >&2\nexit 1\n")
+        docker.chmod(0o755)
+        output = self.root / "packages-without-kit-catalog"
+        run("env", f"PATH={bin_dir}:{os.environ['PATH']}", "bash", str(HELM_ROOT / "scripts/release.sh"),
+            "package", "--version", VERSION, "--charts", str(self.charts), "--output", str(output))
+
+        with tarfile.open(output / f"bosca-common-{VERSION}.tgz") as archive:
+            self.assertEqual({}, json.load(archive.extractfile("bosca-common/files/kit-images.json")))
+        chart = output / f"bosca-services-{VERSION}.tgz"
+        template = ("helm", "template", "test", str(chart), "--set", "global.domain=example.com")
+        self.assertNotIn("name: test-kit-egress", run(*template))
+        with self.assertRaisesRegex(AssertionError, "global.kit.runtime.image"):
+            run(*template, "--set", "global.kit.enabled=true")
+
     def test_kit_enablement_wires_one_matching_profile_into_api_runner_and_controller(self):
         for family in ("codex", "claude"):
             documents = list(yaml.safe_load_all(self.render("bosca-services", "--set", "global.kit.enabled=true", "--set", f"global.kit.harness={family}")))
