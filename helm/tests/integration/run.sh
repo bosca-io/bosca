@@ -6,7 +6,7 @@ set -euo pipefail
 #
 # Prerequisites:
 #   - BOSCA_IMAGE_REGISTRY to test images from a registry other than
-#     ghcr.io/bosca-io/bosca (log Docker into it first when it is private)
+#     ghcr.io/bosca-io (log Docker into it first when it is private)
 #   - crane installed (brew install crane)
 #   - kind, helm, kubectl, kubeconform
 #
@@ -26,7 +26,7 @@ CLUSTER_NAME="${CLUSTER_NAME:-bosca-test}"
 NAMESPACE="${NAMESPACE:-bosca}"
 TIMEOUT="${TIMEOUT:-600s}"
 # Registry (and path) the tested Bosca images are copied from.
-REGISTRY="${BOSCA_IMAGE_REGISTRY:-ghcr.io/bosca-io/bosca}"
+REGISTRY="${BOSCA_IMAGE_REGISTRY:-ghcr.io/bosca-io}"
 REGISTRY="${REGISTRY%/}"
 LOCAL_REGISTRY_HOST="localhost:5111"
 LOCAL_REGISTRY_KIND="kind-registry:5000"

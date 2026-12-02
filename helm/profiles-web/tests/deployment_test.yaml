@@ -18,7 +18,7 @@ tests:
           of: Deployment
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ghcr.io/bosca-io/bosca/profiles-web
+          pattern: ghcr.io/bosca-io/profiles-web
 
   - it: exposes port 9095
     template: templates/deployment.yaml

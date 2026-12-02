@@ -16,7 +16,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: "ghcr.io/bosca-io/bosca/bosca-gateway:0.1.0"
+          value: "ghcr.io/bosca-io/bosca-gateway:0.1.0"
 
   - it: pulls from global.imageRegistry when it is set
     template: templates/deployment.yaml

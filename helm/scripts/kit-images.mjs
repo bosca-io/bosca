@@ -36,7 +36,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (version === '--verify') validateKitImages(JSON.parse(fs.readFileSync(input, 'utf8')), output);
   else {
     if (!version || !output) throw new Error('Usage: node kit-images.mjs VERSION OUTPUT');
-    const images = kitImages(version, process.env.BOSCA_KIT_IMAGE_REGISTRY ?? 'ghcr.io/bosca-io/bosca', reference => {
+    const images = kitImages(version, process.env.BOSCA_KIT_IMAGE_REGISTRY ?? 'ghcr.io/bosca-io', reference => {
       const manifest = JSON.parse(execFileSync('docker', ['buildx', 'imagetools', 'inspect', '--raw', reference],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
       const selected = manifest.manifests?.filter(entry => entry.platform?.os === 'linux' && entry.platform?.architecture === 'amd64');

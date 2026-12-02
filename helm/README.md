@@ -71,8 +71,9 @@ uses the controller's `imagePullSecrets`; `global.kit.egress` accepts `replicas`
 Installing `bosca-kubernetes-controller` without the umbrella chart renders no
 proxy or policies.
 
-Maintainers publish Kit runtime images before packaging the matching charts.
-Packaging reads the images' immutable identities and `io.bosca.kit.versions`
+Before packaging the charts, publish both `ghcr.io/bosca-io/kit-codex-runtime`
+and `ghcr.io/bosca-io/kit-claude-runtime` with the release tag and public pull
+access. Packaging reads the images' immutable identities and `io.bosca.kit.versions`
 labels and embeds them in `bosca-common`; operators do not maintain version or
 kubelet-identity copies. Source-chart/custom-image development can supply
 `global.kit.runtime` metadata. `release.sh package --kit-images FILE` accepts a
@@ -460,7 +461,7 @@ image jobs finish.
 
 Bosca application `appVersion` defaults and explicit Bosca image tags (including
 the model loader init container) also use the release tag. Bosca images are identified
-by their default `image.registry: ghcr.io/bosca-io/bosca`. Publish the image
+by their default `image.registry: ghcr.io/bosca-io`. Publish the image
 releases for that tag before deploying the charts. Deployment values can still
 override image tags. Upstream images such as TensorFlow Serving and Text
 Embeddings Inference keep their own versions. Tags with build metadata (`+...`)

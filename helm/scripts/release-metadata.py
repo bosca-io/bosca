@@ -17,7 +17,7 @@ def write_yaml(path, data):
 
 
 def bosca_image(image):
-    return image.get("registry", "").rstrip("/") == "ghcr.io/bosca-io/bosca"
+    return image.get("registry", "").rstrip("/") == "ghcr.io/bosca-io"
 
 
 def stamp_images(values, version):

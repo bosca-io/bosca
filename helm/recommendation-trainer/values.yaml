@@ -19,7 +19,7 @@ profile:
 
 image:
   # Built from experimentation/ml/recommendation-trainer — must be published to this repo by CI.
-  registry: ghcr.io/bosca-io/bosca
+  registry: ghcr.io/bosca-io
   repository: recommendation-trainer
   # Defaults to chart appVersion. Keep an explicit deployment override when
   # advancing the trainer/model-loader pair.

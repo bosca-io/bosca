@@ -24,7 +24,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: "ghcr.io/bosca-io/bosca/bosca-server:5.0.21"
+          value: "ghcr.io/bosca-io/bosca-server:5.0.21"
 
   - it: pulls from a chart-level image registry override
     template: templates/deployment.yaml
