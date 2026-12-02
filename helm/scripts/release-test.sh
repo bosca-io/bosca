@@ -154,7 +154,7 @@ dependencies:
 CHART
 cat > "$TEMP/charts/app/values.yaml" <<'VALUES'
 image:
-  registry: ghcr.io/bosca-io/bosca
+  registry: ghcr.io/bosca-io
   repository: app
   tag: ""
 VALUES
@@ -198,9 +198,9 @@ grep -Fxq "appVersion: $VERSION" "$TEMP/chart-metadata" || fail "Application ver
 tar -xOf "$TEMP/packaged/app-$VERSION.tgz" app/charts/common/Chart.yaml > "$TEMP/child-metadata"
 grep -Fxq "version: $VERSION" "$TEMP/child-metadata" || fail "Bundled dependency version does not match release"
 helm template test "$TEMP/packaged/app-$VERSION.tgz" > "$TEMP/rendered.yaml"
-grep -Fq "ghcr.io/bosca-io/bosca/app:$VERSION" "$TEMP/rendered.yaml" || fail "Image default does not match release"
+grep -Fq "ghcr.io/bosca-io/app:$VERSION" "$TEMP/rendered.yaml" || fail "Image default does not match release"
 helm template test "$TEMP/packaged/app-$VERSION.tgz" --set image.tag=custom > "$TEMP/rendered.yaml"
-grep -Fq 'ghcr.io/bosca-io/bosca/app:custom' "$TEMP/rendered.yaml" || fail "Image override was lost"
+grep -Fq 'ghcr.io/bosca-io/app:custom' "$TEMP/rendered.yaml" || fail "Image override was lost"
 expect_failure 'must be empty' package "$TEMP/packaged"
 rm "$TEMP/charts/app/Chart.lock"
 expect_failure 'Missing dependency lock' package "$TEMP/missing-lock"

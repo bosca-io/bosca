@@ -47,7 +47,7 @@ tests:
           value: 30
       - equal:
           path: spec.podTemplate.spec.initContainers[0].image
-          value: ghcr.io/bosca-io/bosca/recommendation-model-loader:5.12.15
+          value: ghcr.io/bosca-io/recommendation-model-loader:5.12.15
   - it: passes resource and startup overrides to the serving and download containers
     template: servingmodelprofile.yaml
     set:

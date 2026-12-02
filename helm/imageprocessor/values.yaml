@@ -17,7 +17,7 @@ strategy:
     maxUnavailable: 0
 
 image:
-  registry: ghcr.io/bosca-io/bosca
+  registry: ghcr.io/bosca-io
   repository: imageprocessor
   tag: ""
   pullPolicy: IfNotPresent

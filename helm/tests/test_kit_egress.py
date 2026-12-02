@@ -12,7 +12,7 @@ import yaml
 
 HELM_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = {
-    "image": "ghcr.io/bosca-io/bosca/kit-codex-runtime@sha256:" + "a" * 64,
+    "image": "ghcr.io/bosca-io/kit-codex-runtime@sha256:" + "a" * 64,
     "imageId": "sha256:" + "b" * 64,
     "versions": {"cli": "6.40.0", "adapter": "fixture", "harness": "fixture", "statePolicy": "codex-home-v1",
                  "transport": 1, "acp": 1, "archive": 1},
@@ -86,7 +86,7 @@ class KitEgressTest(unittest.TestCase):
         self.assertTrue(pod["securityContext"]["runAsNonRoot"])
         self.assertEqual({"type": "RuntimeDefault"}, pod["securityContext"]["seccompProfile"])
         container = pod["containers"][0]
-        self.assertEqual("ghcr.io/bosca-io/bosca/bosca-cli:6.40.0", container["image"])
+        self.assertEqual("ghcr.io/bosca-io/bosca-cli:6.40.0", container["image"])
         self.assertEqual({"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "runAsNonRoot": True,
                           "runAsUser": 10001, "runAsGroup": 10001, "capabilities": {"drop": ["ALL"]}}, container["securityContext"])
         self.assertIn("limits", container["resources"])
@@ -160,7 +160,7 @@ class KitEgressTest(unittest.TestCase):
         pod = self.find(self.render("--set", "global.kit.egress.image.tag=custom", "--set", "global.kit.egress.replicas=2"),
                         "Deployment", "test-kit-egress")
         self.assertEqual(2, pod["spec"]["replicas"])
-        self.assertEqual("ghcr.io/bosca-io/bosca/bosca-cli:custom", pod["spec"]["template"]["spec"]["containers"][0]["image"])
+        self.assertEqual("ghcr.io/bosca-io/bosca-cli:custom", pod["spec"]["template"]["spec"]["containers"][0]["image"])
 
     def test_nothing_renders_when_kit_or_egress_is_disabled(self):
         for documents in (self.render(kit=False), self.render("--set", "global.kit.egress.enabled=false")):

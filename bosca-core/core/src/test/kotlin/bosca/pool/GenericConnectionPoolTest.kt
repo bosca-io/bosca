@@ -3,6 +3,7 @@ package bosca.pool
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -121,6 +122,28 @@ class GenericConnectionPoolTest {
             pool.release(held)
             assertSame(held, pool.obtain())
             pool.release(held)
+        } finally {
+            pool.close()
+        }
+    }
+
+    @Test
+    fun `a waiter cancelled after handoff returns the connection to the pool`() = runBlocking {
+        val factory = Factory(maxConnections = 1)
+        val pool = GenericConnectionPool(factory, acquireTimeoutMs = 250)
+        try {
+            val held = pool.obtain()
+            val waiter = async(start = CoroutineStart.UNDISPATCHED) { pool.obtain() }
+            assertFalse(waiter.isCompleted)
+
+            pool.release(held)
+            waiter.cancelAndJoin()
+
+            assertEquals(0, pool.activeConnections)
+            val next = pool.obtain()
+            assertSame(held, next)
+            assertEquals(1, factory.created.size)
+            pool.release(next)
         } finally {
             pool.close()
         }

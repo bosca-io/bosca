@@ -21,8 +21,10 @@ import bosca.sharedqueue.jobs.serialize
 import io.lettuce.core.ExperimentalLettuceCoroutinesApi
 import io.lettuce.core.ScriptOutputType
 import io.lettuce.core.api.coroutines
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -316,35 +318,52 @@ internal class RedisJobQueue(
             }
             return@withContext null
         }
-        val connection = redisConnectionPool.connection()
+        var handedOff = false
         try {
-            val data = connection.coroutines().hget(RedisValues.state(queue), jobId)
-            if (data == null) {
-                log.warn("Job not found in state: $jobId")
-                connection.coroutines().zrem(runningKey, jobId)
-                lock.release()
-                return@withContext null
+            val connection = redisConnectionPool.connection()
+            val job = try {
+                val data = connection.coroutines().hget(RedisValues.state(queue), jobId)
+                if (data == null) {
+                    log.warn("Job not found in state: $jobId")
+                    connection.coroutines().zrem(runningKey, jobId)
+                    return@withContext null
+                }
+                val job = json.decodeFromString(SerializedJob.serializer(), data).deserialize()
+                job.lock = lock
+                job.setStatus(JobStatus.RUNNING)
+                val txn = RedisTransaction(json)
+                txn.addOp(RedisTransactionOp.SetState(queue, job.id, job.serialize()))
+                txn.execute(connection)
+                job
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error("Failed to dequeue job: $jobId, pushing back to pending", e)
+                try {
+                    connection.coroutines().zrem(runningKey, jobId)
+                    connection.coroutines().rpush(pendingKey, jobId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (pushBackError: Exception) {
+                    log.error("Failed to push job {} back to pending", jobId, pushBackError)
+                }
+                null
+            } finally {
+                redisConnectionPool.release(connection)
             }
-            val serializedJob = json.decodeFromString(SerializedJob.serializer(), data)
-            val job = serializedJob.deserialize()
-            job.lock = lock
-            job.setStatus(JobStatus.RUNNING)
-            val txn = RedisTransaction(json)
-            txn.addOp(RedisTransactionOp.SetState(queue, job.id, job.serialize()))
-            txn.execute()
+            handedOff = job != null
             job
-        } catch (e: Exception) {
-            log.error("Failed to dequeue job: $jobId, pushing back to pending", e)
-            try {
-                connection.coroutines().zrem(runningKey, jobId)
-                connection.coroutines().rpush(pendingKey, jobId)
-            } catch (pushBackError: Exception) {
-                log.error("Failed to push job {} back to pending", jobId, pushBackError)
-            }
-            lock.release()
-            null
         } finally {
-            redisConnectionPool.release(connection)
+            if (!handedOff) withContext(NonCancellable) {
+                // The lock itself uses Redis. Release it after returning the queue connection.
+                try {
+                    lock.release()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn("Failed to release lock for job {}", jobId, e)
+                }
+            }
         }
     }
 

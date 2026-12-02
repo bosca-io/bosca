@@ -48,7 +48,7 @@ provisioning:
 # The controller supplies exact artifact names and versions to this download init container.
 loader:
   image:
-    registry: ghcr.io/bosca-io/bosca
+    registry: ghcr.io/bosca-io
     repository: recommendation-model-loader
     # Select the published Bosca ML release matching the controller/server/runner.
     tag: "5.12.15"

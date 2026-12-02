@@ -6,7 +6,7 @@ strategy:
     maxSurge: 25%
     maxUnavailable: 1
 image:
-  registry: ghcr.io/bosca-io/bosca
+  registry: ghcr.io/bosca-io
   repository: atlas-ui-server
   tag: ''
   pullPolicy: IfNotPresent

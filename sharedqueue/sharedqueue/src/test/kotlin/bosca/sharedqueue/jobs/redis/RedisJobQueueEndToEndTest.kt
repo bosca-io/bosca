@@ -34,6 +34,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -181,6 +182,26 @@ class RedisJobQueueEndToEndTest {
 
         // Clean up
         queue.markComplete(dequeued)
+    }
+
+    @OptIn(Internal::class)
+    @Test
+    fun `dequeue and completion work with one Redis connection`() = runBlocking {
+        val pool = redisContainer.newConnectionPool(maxConnections = 1)
+        val queue = RedisJobQueue(
+            "single-connection-test", pool, json, RedisDistributedLockFactory(pool),
+            processExpiredJobs = false,
+        )
+        val jobId = queue.enqueue(InternalJobConstructor(
+            definition = Json.parseToJsonElement("{}"),
+            executor = RedisE2ETestJobExecutor::class,
+        ))
+
+        val dequeued = assertNotNull(queue.dequeue())
+        assertEquals(jobId, dequeued.getId())
+        assertEquals(JobStatus.RUNNING, dequeued.status)
+        queue.markComplete(dequeued)
+        assertNull(queue.dequeue())
     }
 
     @OptIn(Internal::class)

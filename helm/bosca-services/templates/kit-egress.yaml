@@ -11,7 +11,7 @@ destinations.
 {{- $profile := include "bosca-common.kitProfile" . | fromYaml -}}
 {{- $runtime := include "bosca-common.kitRuntime" . | fromYaml -}}
 {{- $name := include "bosca-common.kitEgressName" . -}}
-{{- $image := mergeOverwrite (dict "registry" "ghcr.io/bosca-io/bosca" "repository" "bosca-cli" "pullPolicy" "IfNotPresent") (deepCopy ($egress.image | default dict)) -}}
+{{- $image := mergeOverwrite (dict "registry" "ghcr.io/bosca-io" "repository" "bosca-cli" "pullPolicy" "IfNotPresent") (deepCopy ($egress.image | default dict)) -}}
 {{- /* The proxy is a bosca CLI command; by default it runs the CLI release recorded for the Kit runtime image. */ -}}
 {{- $_ := set $image "tag" (default $runtime.versions.cli $image.tag) -}}
 {{- /* Like Kit Jobs, the proxy uses the controller's image pull secrets unless global.kit.egress sets its own. */ -}}

@@ -1,7 +1,7 @@
 replicaCount: 1
 
 image:
-  registry: ghcr.io/bosca-io/bosca
+  registry: ghcr.io/bosca-io
   repository: kubernetes-controller
   tag: ""
   pullPolicy: IfNotPresent
@@ -80,7 +80,7 @@ servingModelProfiles: []
 #              effect: NoSchedule
 #          containers:
 #            - name: worker
-#              image: ghcr.io/bosca-io/bosca/bosca-cli:latest
+#              image: ghcr.io/bosca-io/bosca-cli:latest
 #              args:
 #                - ci
 #                - agent
@@ -119,7 +119,7 @@ servingModelProfiles: []
 #              effect: NoSchedule
 #          containers:
 #            - name: worker
-#              image: ghcr.io/bosca-io/bosca/recommendation-trainer:latest
+#              image: ghcr.io/bosca-io/recommendation-trainer:latest
 #              envFrom:
 #                - configMapRef:
 #                    name: server-v3-env

@@ -44,7 +44,7 @@ class ReleaseVersionsTest(unittest.TestCase):
         cls.before = snapshot(cls.charts)
         cls.kit_images = cls.root / "kit-images.json"
         cls.kit_images.write_text(json.dumps({family: {
-            "image": f"ghcr.io/bosca-io/bosca/kit-{family}-runtime@sha256:" + "a" * 64,
+            "image": f"ghcr.io/bosca-io/kit-{family}-runtime@sha256:" + "a" * 64,
             "imageId": "sha256:" + "b" * 64,
             "versions": {"cli": VERSION, "adapter": "fixture", "harness": "fixture", "statePolicy": f"{family}-home-v1", "transport": 1, "acp": 1, "archive": 1},
             "os": "linux", "architecture": "amd64",
@@ -85,7 +85,7 @@ class ReleaseVersionsTest(unittest.TestCase):
             registration_env = registration["spec"]["template"]["spec"]["containers"][0]["env"]
             self.assertEqual(profile["boscaEndpoint"].removesuffix("/graphql"), next(value["value"] for value in registration_env if value["name"] == "SERVER_URL"))
             proxy = next(value for value in documents if value and value.get("kind") == "Deployment" and value["metadata"]["name"] == "test-kit-egress")
-            self.assertEqual(f"ghcr.io/bosca-io/bosca/bosca-cli:{VERSION}", proxy["spec"]["template"]["spec"]["containers"][0]["image"])
+            self.assertEqual(f"ghcr.io/bosca-io/bosca-cli:{VERSION}", proxy["spec"]["template"]["spec"]["containers"][0]["image"])
 
     def test_kit_overrides_apply_to_both_applications_and_the_workload(self):
         documents = list(yaml.safe_load_all(self.render("bosca-services", "--set", "global.kit.enabled=true",
@@ -148,27 +148,27 @@ class ReleaseVersionsTest(unittest.TestCase):
         for path in self.charts.glob("*/values.yaml"):
             values = yaml.safe_load(path.read_text())
             image = values.get("image", {})
-            if image.get("registry") != "ghcr.io/bosca-io/bosca":
+            if image.get("registry") != "ghcr.io/bosca-io":
                 continue
             name = path.parent.name
             with self.subTest(chart=name):
                 metadata = yaml.safe_load(run("helm", "show", "chart", str(self.package(name))))
                 self.assertEqual(VERSION, metadata["appVersion"])
                 rendered = self.render(name, "--set", "appConfig.publicUrl=https://messages.example.com")
-                self.assertIn(f"ghcr.io/bosca-io/bosca/{image['repository']}:{VERSION}", rendered)
+                self.assertIn(f"ghcr.io/bosca-io/{image['repository']}:{VERSION}", rendered)
 
     def test_upstream_images_keep_versions_and_loader_follows_release(self):
         rendered = self.render("tf-serving", "--set", "provisioning.enabled=true")
         self.assertIn("tensorflow/serving:2.16.1", rendered)
-        self.assertIn(f"ghcr.io/bosca-io/bosca/recommendation-model-loader:{VERSION}", rendered)
+        self.assertIn(f"ghcr.io/bosca-io/recommendation-model-loader:{VERSION}", rendered)
         rendered = self.render("text-embeddings-inference")
         self.assertIn("ghcr.io/huggingface/text-embeddings-inference:cpu-1.8.1", rendered)
 
     def test_umbrella_and_init_container_image_overrides_take_precedence(self):
         rendered = self.render("bosca-services", "--set", "bosca-server.image.tag=custom")
-        self.assertIn("ghcr.io/bosca-io/bosca/bosca-server:custom", rendered)
+        self.assertIn("ghcr.io/bosca-io/bosca-server:custom", rendered)
         rendered = self.render("tf-serving", "--set", "provisioning.enabled=true", "--set", "loader.image.tag=custom")
-        self.assertIn("ghcr.io/bosca-io/bosca/recommendation-model-loader:custom", rendered)
+        self.assertIn("ghcr.io/bosca-io/recommendation-model-loader:custom", rendered)
 
     def test_source_charts_values_and_locks_are_unchanged(self):
         self.assertEqual(self.before, snapshot(self.charts))

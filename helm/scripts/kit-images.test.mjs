@@ -14,10 +14,10 @@ function image(reference, cli = '6.0.0') {
 }
 
 test('chart defaults carry immutable identities and exact image-owned versions for both families', () => {
-  const catalog = kitImages('6.0.0', 'ghcr.io/bosca-io/bosca', image);
+  const catalog = kitImages('6.0.0', 'ghcr.io/bosca-io', image);
   assert.deepEqual(Object.keys(catalog), ['codex', 'claude']);
   for (const [family, runtime] of Object.entries(catalog)) {
-    assert.match(runtime.image, /@sha256:[a-f0-9]{64}$/);
+    assert.equal(runtime.image, `ghcr.io/bosca-io/kit-${family}-runtime@sha256:${'a'.repeat(64)}`);
     assert.equal(runtime.versions.cli, '6.0.0');
     assert.equal(runtime.versions.statePolicy, `${family}-home-v1`);
   }
@@ -36,12 +36,15 @@ test('an unpublished runtime fails one metadata lookup without producing a catal
   const calls = join(root, 'calls');
   writeFileSync(join(bin, 'docker'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$DOCKER_CALLS"\necho "manifest unknown" >&2\nexit 1\n', { mode: 0o755 });
   const output = join(root, 'kit-images.json');
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, DOCKER_CALLS: calls };
+  delete env.BOSCA_KIT_IMAGE_REGISTRY;
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./kit-images.mjs', import.meta.url)), '6.0.0', output], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DOCKER_CALLS: calls }, encoding: 'utf8', timeout: 5_000,
+    env, encoding: 'utf8', timeout: 5_000,
   });
   assert.ifError(result.error);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /manifest unknown/);
-  assert.equal(readFileSync(calls, 'utf8').trim().split('\n').length, 1);
+  assert.equal(readFileSync(calls, 'utf8').trim(),
+    'buildx imagetools inspect --raw ghcr.io/bosca-io/kit-codex-runtime:6.0.0');
   assert.equal(existsSync(output), false);
 });
