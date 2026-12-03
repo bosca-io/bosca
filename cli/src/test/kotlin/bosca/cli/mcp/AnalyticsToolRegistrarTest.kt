@@ -30,6 +30,8 @@ class AnalyticsToolRegistrarTest {
             assertTrue("`$key`" in description, key)
             assertTrue("`$key`" in MCP_SERVER_INSTRUCTIONS, key)
         }
+        assertTrue("Use `get` to inspect" in description)
+        assertTrue("action `get`" in MCP_SERVER_INSTRUCTIONS)
         assertTrue("distinct `session_id`" in MCP_SERVER_INSTRUCTIONS)
     }
 

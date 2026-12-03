@@ -86,9 +86,10 @@ internal val MCP_SERVER_INSTRUCTIONS = """
        own `metadataId` when attaching a document you have deliberately prepared.
 
     ── When you answer user, session, or engagement questions from analytics events ──
-    7. USE THE STANDARD METRIC QUERIES. Execute them by key with `startDate`/`endDate` instead of writing
-       new SQL: `daily-active-users`, `unique-sessions-per-day`, and `monthly-users-and-engagement`
-       (monthly active users and average engagement time per active user; use whole months).
+    7. USE THE STANDARD METRIC QUERIES. Read the saved definition with `analytics_query` action `get`
+       before supplying parameters. Execute `daily-active-users`, `unique-sessions-per-day`, or
+       `monthly-users-and-engagement` by key using its declared date bounds. If the query declares
+       no parameters, execute it with its saved period and describe that period in the answer.
 
     8. KEEP THEIR DEFINITIONS WHEN YOU WRITE NEW EVENT SQL.
        • An active user has a `Session` event with `extras.start = 'true'`. Identity is `user_id`, else

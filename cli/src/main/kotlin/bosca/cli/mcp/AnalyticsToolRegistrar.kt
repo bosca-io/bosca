@@ -47,11 +47,13 @@ object AnalyticsToolRegistrar {
         description = """
             Work with saved analytics queries. Actions: list, get, execute, create, update, delete,
             refresh, grant_permission, revoke_permission. Prefer stable `key` identifiers when known.
-            `execute` accepts a JSON object of named parameters and returns bounded structured rows.
+            Use `get` to inspect a saved query's parameter definitions before providing values to `execute`.
+            `execute` returns bounded structured rows. Supply only declared parameter names, and omit
+            `parameters` when the saved query declares none.
             Updates preserve omitted fields; use the explicit clear flags to remove optional values.
             For user, session, and engagement metrics, execute the standard queries `daily-active-users`,
-            `unique-sessions-per-day`, and `monthly-users-and-engagement` with `startDate`/`endDate`
-            rather than writing new event SQL; the server instructions describe their definitions.
+            `unique-sessions-per-day`, and `monthly-users-and-engagement` rather than writing new
+            event SQL. Use the date bounds exposed by the saved query.
         """.trimIndent(),
         inputSchema = ToolSchema(
             properties = buildJsonObject {
