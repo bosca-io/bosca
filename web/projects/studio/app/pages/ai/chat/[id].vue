@@ -319,10 +319,14 @@ const controlling = ref(false)
 const showToolActivity = useLocalStorage('bosca:kit:tool-activity', false, { initOnMounted: true })
 const turnPending = computed(() => sending.value || processing.value
   || messages.value.some(message => message.id.startsWith('optimistic-')))
-const visibleMessages = computed(() => messages.value.filter(message => message.kind !== 'harness'
-  || message.event.text || message.event.content.length || harnessToolArtifacts(message.event).length
-  || (showToolActivity.value && (message.event.plan.length || message.event.tools.length))
-  || ['CANCELLED', 'INTERRUPTED', 'FAILED'].includes(message.event.status)))
+const visibleMessages = computed(() => messages.value.filter(isMessageVisible))
+
+function isMessageVisible(message: ChatMessage) {
+  return message.kind !== 'harness' || Boolean(message.event.text || message.event.content.length
+    || harnessToolArtifacts(message.event).length
+    || (showToolActivity.value && (message.event.plan.length || message.event.tools.length))
+    || ['CANCELLED', 'INTERRUPTED', 'FAILED'].includes(message.event.status))
+}
 
 function mergeMessage(current: ChatMessage | undefined, incoming: ChatMessage): ChatMessage {
   if (current?.kind === 'harness' && incoming.kind === 'harness') {
@@ -526,12 +530,71 @@ function saveAnalyticsVisualization(message: ChatVizMessage) {
   ].join('\n\n'))
 }
 
-const messagesEl = ref<HTMLElement>()
-watch(messages, () => {
-  nextTick(() => {
-    if (messagesEl.value) messagesEl.value.scrollTop = messagesEl.value.scrollHeight
-  })
-}, { deep: true })
+const composerEl = ref<HTMLElement | null>(null)
+const messagesEl = ref<HTMLElement | null>(null)
+const followingLatest = ref(true)
+const hasNewMessages = ref(false)
+const bottomTolerance = 2
+let latestScrollTop = 0
+
+function isAtLatest(viewer: HTMLElement) {
+  return viewer.scrollHeight - viewer.clientHeight - viewer.scrollTop <= bottomTolerance
+}
+
+function onMessagesScroll() {
+  const viewer = messagesEl.value
+  if (!viewer) return
+  if (isAtLatest(viewer)) {
+    followingLatest.value = true
+    latestScrollTop = viewer.scrollTop
+    hasNewMessages.value = false
+  } else if (viewer.scrollTop < latestScrollTop - bottomTolerance) {
+    followingLatest.value = false
+  }
+}
+
+function scrollToLatest() {
+  const viewer = messagesEl.value
+  if (!viewer) return
+  viewer.scrollTop = viewer.scrollHeight
+  latestScrollTop = viewer.scrollTop
+  followingLatest.value = true
+  hasNewMessages.value = false
+}
+
+function followLatest() {
+  const viewer = messagesEl.value
+  if (!viewer || !followingLatest.value) return false
+  // The viewport can move before the browser delivers the scroll event.
+  if (viewer.scrollTop < latestScrollTop - bottomTolerance && !isAtLatest(viewer)) {
+    followingLatest.value = false
+    return false
+  }
+  scrollToLatest()
+  return true
+}
+
+function messageVersion(message: ChatMessage): string {
+  if (message.kind !== 'harness') return message.id
+  const { generation, epoch, revision } = message.event
+  return `${message.id}:${generation}:${epoch}:${revision}`
+}
+
+watch(messages, (_, previous) => {
+  if (followLatest()) return
+  const known = new Set(previous.filter(isMessageVisible).map(messageVersion))
+  if (visibleMessages.value.some(message => !known.has(messageVersion(message)))) hasNewMessages.value = true
+}, { flush: 'post' })
+
+watch(messagesEl, (viewer, _, onCleanup) => {
+  if (!viewer) return
+  followLatest()
+  const observer = new ResizeObserver(followLatest)
+  observer.observe(viewer)
+  const thread = viewer.querySelector('.chat-thread')
+  if (thread) observer.observe(thread)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
 onMounted(async () => {
   if (!handoff) return
@@ -565,6 +628,12 @@ onUnmounted(() => {
             icon="plus"
             :accent="accent"
             @click="router.push('/ai/chat')">New Chat</Button>
+          <Button
+            v-if="session?.harnessState?.state === 'READY' && !session.harnessState.cancellationRequested && !turnPending && !session.harnessApprovals?.length"
+            size="sm"
+            icon="archive"
+            :disabled="controlling"
+            @click="changeRuntime(false)">Archive Session</Button>
           <Button size="sm" icon="list" @click="router.push('/ai/history')">History</Button>
         </template>
       </PageHeader>
@@ -578,7 +647,7 @@ onUnmounted(() => {
         @change="setHarnessSettings"
         @model="(model, reasoning) => setHarnessSettings(session?.harnessSettings?.effectiveProfile ?? null, undefined, { model, reasoning })"
         @connections="keys => setHarnessSettings(session?.harnessSettings?.requestedProfile ?? session?.harnessSettings?.effectiveProfile ?? null, keys)" />
-      <div ref="messagesEl" class="chat-messages">
+      <div ref="messagesEl" class="chat-messages" @scroll.passive="onMessagesScroll">
         <div v-if="!messages.length && queryStatus === 'pending'" class="chat-loading">
           <Icon name="wand" :size="24" color="var(--fg-4)" />
           <span>Loading conversation…</span>
@@ -630,27 +699,31 @@ onUnmounted(() => {
       </div>
 
       <div class="chat-input-area">
-        <div class="chat-input-wrap">
-          <KitHarnessControls
-            :state="session?.harnessState"
-            :approvals="session?.harnessApprovals ?? []"
-            :processing="turnPending"
-            :busy="controlling"
-            @cancel="cancelWork"
-            @activate="changeRuntime(true)"
-            @archive="changeRuntime(false)"
-            @decide="decidePermission" />
-          <textarea
-            v-model="input"
-            class="chat-textarea"
-            placeholder="Message Kit…"
-            rows="2"
-            :disabled="sending"
-            @keydown.enter.exact.prevent="onSubmit"
-          />
-          <div class="chat-input-footer">
+        <Transition name="chat-jump">
+          <Button
+            v-if="hasNewMessages"
+            class="chat-jump"
+            primary
+            size="sm"
+            icon="chevronDown"
+            :accent="accent"
+            aria-label="Jump to latest messages"
+            title="Jump to latest messages"
+            @click="scrollToLatest" />
+        </Transition>
+        <div ref="composerEl" class="chat-input-wrap">
+          <div class="chat-input-field">
+            <textarea
+              v-model="input"
+              class="chat-textarea"
+              placeholder="Message Kit…"
+              rows="2"
+              :disabled="sending"
+              @keydown.enter.exact.prevent="onSubmit"
+            />
             <KitHarnessContext
               v-if="session?.harnessContext"
+              class="chat-context-button"
               :context="session.harnessContext"
               :attachments="session.attachments"
               :collection-attachments="session.collectionAttachments"
@@ -661,18 +734,48 @@ onUnmounted(() => {
               @add-git="domainPicker = 'git'"
               @clear="clearDomainContext"
               @remove="(kind, id, ref, path) => changeContext(kind, id, true, ref, path)" />
-            <label class="chat-tool-activity"><input v-model="showToolActivity" type="checkbox"> Tool activity</label>
-            <Button
-              class="chat-send"
-              primary
-              size="sm"
-              icon="arrowRight"
-              :accent="accent"
-              :disabled="sending || !input.trim()"
-              @click="onSubmit">
-              Send
-            </Button>
           </div>
+          <KitHarnessControls
+            v-slot="{ canStop }"
+            class="chat-input-footer"
+            :composer="composerEl"
+            :state="session?.harnessState"
+            :approvals="session?.harnessApprovals ?? []"
+            :processing="turnPending"
+            :busy="controlling"
+            @activate="changeRuntime(true)"
+            @decide="decidePermission">
+            <div class="chat-turn-actions">
+              <Button
+                class="chat-tool-activity"
+                size="sm"
+                icon="activity"
+                :primary="showToolActivity"
+                :accent="accent"
+                aria-label="Tool activity"
+                :aria-pressed="showToolActivity"
+                :title="showToolActivity ? 'Hide tool activity' : 'Show tool activity'"
+                @click="showToolActivity = !showToolActivity" />
+              <Button
+                v-if="canStop"
+                size="sm"
+                icon="stop"
+                :aria-label="session?.harnessState?.cancellationRequested ? 'Stopping Kit' : 'Stop Kit'"
+                title="Stop Kit"
+                :disabled="sending || controlling || session?.harnessState?.cancellationRequested"
+                @click="cancelWork" />
+              <Button
+                class="chat-send"
+                primary
+                size="sm"
+                icon="arrowRight"
+                :accent="accent"
+                :disabled="sending || !input.trim()"
+                @click="onSubmit">
+                Send
+              </Button>
+            </div>
+          </KitHarnessControls>
         </div>
       </div>
     </div>
@@ -713,6 +816,10 @@ onUnmounted(() => {
   gap: 16px;
 }
 
+.chat-jump { position: absolute; right: 12px; bottom: calc(100% + 10px); z-index: 1; }
+.chat-jump-enter-active, .chat-jump-leave-active { transition: opacity 160ms ease, transform 160ms ease; }
+.chat-jump-enter-from, .chat-jump-leave-to { opacity: 0; transform: translateY(10px); }
+
 /* The transitioning message list — carries the column layout the bubbles align within. */
 .chat-thread {
   display: flex;
@@ -738,6 +845,7 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .chat-jump-enter-active, .chat-jump-leave-active { transition: none; }
   .msg-enter-active,
   .msg-appear-active,
   .msg-move {
@@ -810,6 +918,7 @@ onUnmounted(() => {
 }
 
 .chat-input-area {
+  position: relative;
   flex-shrink: 0;
   padding: 16px 0;
   border-top: 1px solid var(--line);
@@ -822,9 +931,13 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
+.chat-input-field { position: relative; }
+.chat-context-button { position: absolute; top: 8px; right: 8px; }
+
 .chat-textarea {
+  display: block;
   width: 100%;
-  padding: 12px 14px;
+  padding: 12px 56px 12px 14px;
   font-size: 14px;
   color: var(--fg-0);
   background: transparent;
@@ -838,13 +951,9 @@ onUnmounted(() => {
 .chat-textarea:focus { outline: none; }
 
 .chat-input-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
   border-top: 1px solid color-mix(in oklch, var(--line) 50%, transparent);
 }
 
-.chat-send { margin-left: auto; }
-.chat-tool-activity { display: flex; align-items: center; gap: 5px; color: var(--fg-2); font-size: 12px; }
+.chat-tool-activity[aria-pressed="true"] { background: var(--bg-3); }
+.chat-turn-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 </style>

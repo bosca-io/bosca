@@ -28,15 +28,22 @@ describe('Kit chat page', () => {
       Button: { template: '<button><slot /></button>' }, KitMessageContent: true,
     } } })
     const composer = wrapper.get('.chat-input-wrap')
+    const footer = composer.get('.chat-input-footer')
     expect(composer.find('.harness-spinner').exists()).toBe(false)
     await composer.get('textarea').setValue('New question')
     await composer.get('.chat-send').trigger('click')
-    expect(composer.get('.harness-status').text()).toBe('Kit is working…')
+    expect(footer.get('.harness-status').text()).toBe('Kit is working…')
     expect(composer.find('.harness-spinner').exists()).toBe(true)
+    const stop = footer.get('button[aria-label="Stop Kit"]')
+    expect(stop.attributes('icon')).toBe('stop')
+    expect(stop.text()).toBe('')
+    expect(stop.element.nextElementSibling).toBe(footer.get('.chat-send').element)
     data.value.chatSessions.session = { ...session }
     finishSend({})
     await flushPromises()
     expect(composer.find('.harness-spinner').exists()).toBe(true)
+    await composer.get('textarea').setValue('Another question')
+    expect(footer.get('.chat-send').attributes('disabled')).toBeUndefined()
     data.value.chatSessions.session = { ...session, harnessState: { state: 'RESUMING', cancellationRequested: false } }
     await flushPromises()
     expect(composer.get('.harness-status').text()).toBe('Restoring session…')
@@ -47,6 +54,69 @@ describe('Kit chat page', () => {
     await flushPromises()
     expect(composer.find('.harness-spinner').exists()).toBe(false)
     expect(composer.get('.harness-status').text()).toBe('Ready')
+    expect(footer.find('button[aria-label="Stop Kit"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('follows new messages only at the bottom and offers a jump while reading older messages', async () => {
+    const reply = (id: string) => ({ id, sessionId: 'chat', author: 'assistant', created: id,
+      event: { parts: [{ type: 'text', text: `Answer ${id}` }] } })
+    const session = { id: 'chat', title: 'Conversation', processing: false, messages: [reply('1')] }
+    const data = ref({ chatSessions: { session } })
+    vi.stubGlobal('useRoute', () => ({ params: { id: 'chat' }, query: {} }))
+    vi.stubGlobal('useCurrentSubsystem', () => ({ accent: '#123' }))
+    vi.stubGlobal('buildBreadcrumb', () => [])
+    vi.stubGlobal('useGraphQL', () => ({ mutation: vi.fn(),
+      useAsyncQuery: () => ({ data, status: ref('success'), refresh: vi.fn() }), useSubscription: vi.fn(),
+    }))
+    const wrapper = mount(Chat, { global: { components: { KitHarnessControls }, stubs: {
+      PageShell: { template: '<main><slot /></main>' }, PageHeader: true, Icon: true,
+      Button: { template: '<button><slot /></button>' }, KitMessageContent: true,
+    } } })
+    const viewer = wrapper.get<HTMLElement>('.chat-messages')
+    let height = 900
+    let top = 600
+    Object.defineProperties(viewer.element, {
+      clientHeight: { value: 300 }, scrollHeight: { get: () => height },
+      scrollTop: { get: () => top, set: (value: number) => { top = Math.min(value, height - 300) } },
+    })
+    const jump = () => wrapper.find('button[aria-label="Jump to latest messages"]')
+    const publish = async (...ids: string[]) => {
+      data.value.chatSessions.session = { ...session, messages: ids.map(reply) }
+      await flushPromises()
+    }
+
+    height = 990
+    await publish('1', '2')
+    expect(top).toBe(690)
+    expect(jump().exists()).toBe(false)
+
+    viewer.element.scrollTop = 250
+    await publish('1', '2')
+    expect(top).toBe(250)
+    expect(jump().exists()).toBe(false)
+
+    height = 1080
+    await publish('1', '2', '3')
+    expect(top).toBe(250)
+    expect(jump().exists()).toBe(true)
+    await viewer.trigger('scroll')
+    expect(jump().exists()).toBe(true)
+    await jump().trigger('click')
+    expect(top).toBe(780)
+    expect(jump().exists()).toBe(false)
+
+    viewer.element.scrollTop = 250
+    await viewer.trigger('scroll')
+    height = 1170
+    await publish('1', '2', '3', '4')
+    expect(jump().exists()).toBe(true)
+    viewer.element.scrollTop = 870
+    await viewer.trigger('scroll')
+    expect(jump().exists()).toBe(false)
+    height = 1260
+    await publish('1', '2', '3', '4', '5')
+    expect(top).toBe(960)
     wrapper.unmount()
   })
 
@@ -65,17 +135,21 @@ describe('Kit chat page', () => {
     vi.stubGlobal('useGraphQL', () => ({ mutation,
       useAsyncQuery: () => ({ data, status: ref('success'), refresh }), useSubscription: vi.fn(),
     }))
-    const wrapper = mount(Chat, { global: { components: { KitHarnessControls }, stubs: {
-      PageShell: { template: '<main><slot /></main>' }, PageHeader: true, Icon: true,
+    const wrapper = mount(Chat, { global: { components: { KitHarnessControls }, mocks: { buildBreadcrumb: () => [] }, stubs: {
+      PageShell: { template: '<main><slot name="header" /><slot /></main>' },
+      PageHeader: { template: '<header><slot name="actions" /></header>' }, Icon: true,
       Button: { template: '<button><slot /></button>' }, KitMessageContent: true, KitAnalyticsResult: true,
       KitHarnessTurn: true, KitHarnessContent: true, KitHarnessContext: true, KitHarnessSettings: true,
-      KitGraphQLResult: true, MetadataPickerModal: true, KitContextPicker: true,
+      KitGraphQLResult: true, MetadataPickerModal: true, CollectionPickerModal: true, KitContextPicker: true,
     } } })
     await flushPromises()
     await vi.advanceTimersByTimeAsync(3000)
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(mutation).not.toHaveBeenCalled()
-    await wrapper.findAll('button').find(button => button.text() === 'Archive session')!.trigger('click')
+    const archive = wrapper.findAll('header button').find(button => button.text() === 'Archive Session')!
+    expect(archive.attributes('icon')).toBe('archive')
+    expect(archive.element.previousElementSibling?.textContent).toContain('New Chat')
+    await archive.trigger('click')
     await flushPromises()
     expect(refresh).toHaveBeenCalledTimes(2)
     data.value.chatSessions.session.harnessState = { state: 'STOPPING', cancellationRequested: false, failure: 'Saved harness storage is full.' }
@@ -142,10 +216,15 @@ describe('Kit chat page', () => {
     expect(wrapper.text()).toContain('Newest')
     expect(wrapper.text()).not.toContain('Delayed')
     expect(wrapper.text()).not.toContain('mcp.bosca.analytics_query')
-    const toolActivity = wrapper.get('.chat-tool-activity input')
-    await toolActivity.setValue(true)
+    const toolActivity = wrapper.get('button[aria-label="Tool activity"]')
+    expect(toolActivity.attributes('icon')).toBe('activity')
+    expect(toolActivity.attributes('aria-pressed')).toBe('false')
+    await toolActivity.trigger('click')
+    expect(toolActivity.attributes('aria-pressed')).toBe('true')
     expect(wrapper.text()).toContain('mcp.bosca.analytics_query')
-    await toolActivity.setValue(false)
+    await toolActivity.trigger('click')
+    expect(toolActivity.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.text()).not.toContain('mcp.bosca.analytics_query')
     expect(wrapper.getComponent({ name: 'KitGraphQLResult' }).props()).toEqual({ data: storedGraphQL, dataType: '[Metadata]', sdl: 'type Metadata { title: String }' })
     subscriptions.AiChatHistory!({ aiChatHistory: legacy })
     subscriptions.AiChatHistory!({ aiChatHistory: { id: 'null-result', author: 'kit', event: { type: 'graphql-result', data: null } } })
@@ -168,13 +247,15 @@ describe('Kit chat page', () => {
     await wrapper.findAll('button').find(button => button.text() === 'Deny')!.trigger('click')
     await flushPromises()
     expect(mutation.mock.calls[0]![1]).toEqual({ id: 'chat', approvalId: 'approval', optionId: 'deny' })
-    await wrapper.findAll('button').find(button => button.text() === 'Stop')!.trigger('click')
+    data.value.chatSessions.session.harnessApprovals = []
+    data.value.chatSessions.session.harnessState.state = 'BUSY'
+    await flushPromises()
+    await wrapper.get('button[aria-label="Stop Kit"]').trigger('click')
     await flushPromises()
     expect(mutation.mock.calls[1]![1]).toEqual({ id: 'chat' })
     expect(refresh).toHaveBeenCalledTimes(2)
-    data.value.chatSessions.session.harnessApprovals = []
-    await flushPromises()
-    const context = wrapper.get('.chat-input-footer .harness-context')
+    const context = wrapper.get('.chat-input-field .chat-context-button')
+    expect(context.get('button[aria-haspopup="dialog"]').attributes('icon')).toBe('plus')
     await context.get('button[aria-haspopup="dialog"]').trigger('click')
     expect(context.get('dialog').element.open).toBe(true)
     await context.findAll('dialog button').find(button => button.text() === 'Add content')!.trigger('click')

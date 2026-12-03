@@ -186,7 +186,9 @@ describe('Harness conversation', () => {
     } } })
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.text()).toContain('<script>private title</script>')
-    expect(wrapper.get('button[aria-haspopup="dialog"]').text()).toBe('Context (1)')
+    expect(wrapper.get('button[aria-haspopup="dialog"]').attributes()).toMatchObject({
+      'aria-label': 'Add context, 1 attached', icon: 'plus',
+    })
     await wrapper.get('[aria-label="Remove <script>private title</script> from context"]').trigger('click')
     expect(wrapper.emitted('remove')).toEqual([['METADATA', 'source']])
     await wrapper.findAll('button').find(button => button.text() === 'Add content')!.trigger('click')
@@ -318,8 +320,11 @@ describe('Harness conversation', () => {
   })
 
   it('offers the native permission options and disables decisions while stopping', async () => {
+    const composer = document.createElement('div')
+    vi.spyOn(composer, 'getBoundingClientRect').mockReturnValue(new DOMRect(120, 560, 620, 140))
     const wrapper = mount(KitHarnessControls, {
       props: { state: { state: 'WAITING_FOR_APPROVAL', cancellationRequested: false }, processing: true, busy: false,
+        composer,
         approvals: [{ id: 'approval', expires: 'later', request: { toolCall: { title: 'Write report' }, permissions: [
           { optionId: 'yes', name: 'Allow once', kind: 'allow_once' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' },
         ] } }],
@@ -328,6 +333,9 @@ describe('Harness conversation', () => {
     await wrapper.vm.$nextTick()
     const dialog = wrapper.get('dialog')
     expect(dialog.element.open).toBe(true)
+    expect(dialog.element.style.left).toBe('120px')
+    expect(dialog.element.style.width).toBe('620px')
+    expect(window.innerHeight - Number.parseFloat(dialog.element.style.bottom)).toBeLessThan(560)
     expect(wrapper.find('.harness-spinner').exists()).toBe(false)
     await dialog.findAll('button').find(button => button.text() === 'Close')!.trigger('click')
     expect(dialog.element.open).toBe(false)
@@ -336,26 +344,23 @@ describe('Harness conversation', () => {
     expect(dialog.element.open).toBe(true)
     await dialog.findAll('button').find(button => button.text() === 'Deny')!.trigger('click')
     expect(wrapper.emitted('decide')).toEqual([['approval', 'no']])
-    await wrapper.findAll('button').find(button => button.text() === 'Stop')!.trigger('click')
-    expect(wrapper.emitted('cancel')).toHaveLength(1)
     await wrapper.setProps({ state: { state: 'WAITING_FOR_APPROVAL', cancellationRequested: true } })
     expect(wrapper.text()).toContain('Stopping current work')
     expect(wrapper.findAll('.harness-decisions button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
     await wrapper.setProps({ approvals: [] })
     expect(dialog.element.open).toBe(false)
+    wrapper.unmount()
   })
 
-  it('archives idle sessions and retries queued work without another message', async () => {
+  it('retries a failed session without another message', async () => {
     const wrapper = mount(KitHarnessControls, { props: { state: { state: 'READY', cancellationRequested: false },
       approvals: [], processing: false, busy: false }, global: { stubs: { Button } } })
-    await wrapper.get('button').trigger('click')
-    expect(wrapper.emitted('archive')).toEqual([[]])
     await wrapper.setProps({ state: { state: 'FAILED', cancellationRequested: false, failure: 'MCP documents is unavailable.' } })
     expect(wrapper.get('button').text()).toBe('Retry session')
     await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('activate')).toEqual([[]])
     await wrapper.setProps({ processing: true, state: { state: 'BUSY', cancellationRequested: false } })
-    expect(wrapper.text()).not.toContain('Archive session')
+    expect(wrapper.find('button').exists()).toBe(false)
   })
   it('renders interruption truthfully without claiming work was undone', () => {
     const wrapper = mount(KitHarnessTurn, { props: { event: event({ status: 'INTERRUPTED' }) } })
