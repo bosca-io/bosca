@@ -520,6 +520,30 @@ class HarnessRuntimeTest {
         assertEquals(0, runtime.status().pendingPermissions)
     }
 
+    @Test fun `GraphQL approval carries the same operation preview as the tool update`() = runBlocking {
+        val turn = Uuid.random().toString()
+        socket { socket, messages ->
+            send(socket, "session/prompt", prompt(turn, "mcp-permission"))
+            val update = messages.receive().getValue("params").jsonObject.getValue("update").jsonObject
+            val approval = messages.receive()
+            assertEquals("session/request_permission", approval.string("method"))
+            val toolCall = approval.getValue("params").jsonObject.getValue("toolCall").jsonObject
+            assertEquals("mcp.bosca.bosca_graphql (execute)", toolCall.string("title"))
+            assertEquals(update["content"], toolCall["content"])
+            val resource = toolCall.getValue("content").jsonArray.single().jsonObject
+                .getValue("content").jsonObject.getValue("resource").jsonObject
+            assertEquals("bosca://graphql/requests/execute", resource.string("uri"))
+            val preview = Json.parseToJsonElement(resource.getValue("text").jsonPrimitive.content).jsonObject
+            assertEquals("query Count { content { slug(slug: \"[redacted]\") { __typename } } }", preview.string("query"))
+            assertEquals("Count", preview.string("operationName"))
+            assertFalse("rawInput" in toolCall)
+            assertFalse("private-input" in approval.toString())
+            assertFalse(secret in approval.toString())
+            call("/v1/cancel", "{\"turnId\":\"$turn\"}").use { assertEquals(200, it.code) }
+            response(messages)
+        }
+    }
+
     @Test fun `cancellation settles permission waits and drops late decisions`() = runBlocking {
         for (text in listOf("wait", "permission")) socket { socket, messages ->
             send(socket, "session/new", buildJsonObject {}); response(messages)

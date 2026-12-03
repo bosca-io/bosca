@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import KitGraphQLResult from './KitGraphQLResult.vue'
-import { harnessAnalyticsResource, harnessGraphQLResource, safeHarnessLink } from '~/utils/kitHarness'
+import { harnessAnalyticsResource, harnessGraphQLRequest, harnessGraphQLResource, safeHarnessLink } from '~/utils/kitHarness'
 const props = defineProps<{ content: Record<string, unknown> }>()
 const block = computed(() => props.content.type === 'content' ? props.content.content as Record<string, unknown> : props.content)
 const resource = computed(() => block.value?.resource as Record<string, unknown> | undefined)
 const analytics = computed(() => harnessAnalyticsResource(resource.value))
 const graphql = computed(() => harnessGraphQLResource(resource.value))
+const graphqlRequest = computed(() => harnessGraphQLRequest(resource.value))
 const text = computed(() => typeof block.value?.text === 'string' ? block.value.text : typeof resource.value?.text === 'string' ? resource.value.text : '')
 const link = computed(() => safeHarnessLink(block.value?.uri ?? resource.value?.uri))
 const image = computed(() => {
@@ -37,6 +38,10 @@ const image = computed(() => {
       </details>
       <NuxtLink v-if="analytics.queryHref" :to="analytics.queryHref">Open saved query</NuxtLink>
     </template>
+    <template v-else-if="graphqlRequest">
+      <p class="query-evidence">{{ graphqlRequest.label }}</p>
+      <pre class="graphql-request">{{ graphqlRequest.text }}</pre>
+    </template>
     <KitGraphQLResult v-else-if="graphql" :data="graphql" />
     <KitMessageContent v-else-if="text" :text="text" />
     <img
@@ -63,5 +68,6 @@ const image = computed(() => {
 .harness-content img { max-width: 100%; max-height: 520px; object-fit: contain; border-radius: var(--r-sm); }
 .harness-content a { color: var(--accent, var(--fg-0)); text-decoration: underline; }
 .harness-content pre { max-height: 300px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+.graphql-request { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .query-evidence { margin: 0; font-size: 12px; color: var(--fg-3); }
 </style>

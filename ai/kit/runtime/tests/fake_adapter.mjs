@@ -45,13 +45,24 @@ async function prompt(request, current) {
         sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(600) } } } });
       await delay(60000, null, { signal });
     }
-    if (text === 'permission') {
+    if (text === 'permission' || text === 'mcp-permission') {
+      const mcp = text === 'mcp-permission';
+      if (mcp) emit({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'native-test', update: {
+        sessionUpdate: 'tool_call', toolCallId: 'tool-1', title: 'mcp.bosca.bosca_graphql', kind: 'execute',
+        rawInput: { server: 'bosca', tool: 'bosca_graphql', arguments: {
+          action: 'execute', query: `query Count { content { slug(slug: "${process.env.TEST_SECRET_TOKEN}") { __typename } } }`,
+          operationName: 'Count', variables: { filter: 'private-input' }
+        } }
+      } } });
       const response = new Promise(resolve => callbacks.set('approval-1', resolve));
       emit({ jsonrpc: '2.0', id: 'approval-1', method: 'session/request_permission', params: { sessionId: 'native-test',
-        toolCall: { toolCallId: 'tool-1', title: 'Write fixture' }, options: [
+        toolCall: mcp ? { toolCallId: 'tool-1', kind: 'execute' } : { toolCallId: 'tool-1', title: 'Write fixture' }, options: [
           { optionId: 'allow', name: 'Allow once', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } });
       const result = await response;
       if (result.outcome === 'cancelled') throw Object.assign(new Error('cancelled'), { name: 'AbortError' });
+      if (mcp) emit({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'native-test', update: {
+        sessionUpdate: 'tool_call_update', toolCallId: 'tool-1', status: 'completed'
+      } } });
       if (result.optionId === 'deny') { emit({ jsonrpc: '2.0', id: request.id, result: { stopReason: 'end_turn' } }); return; }
     }
     if (text === 'wait' || text === 'ignore-cancel') {

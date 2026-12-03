@@ -49,7 +49,7 @@ internal class HarnessRuntime(
     private var nextId = 0L
     private val requests = mutableMapOf<JsonElement, HarnessRuntimeRequest>()
     private val callbacks = mutableSetOf<JsonElement>()
-    private val tools = mutableSetOf<String>()
+    private val tools = mutableMapOf<String, JsonObject>()
     private val turns = mutableMapOf<String, Boolean>()
     private val cancelledTurns = mutableSetOf<String>()
     private var initialization: Pair<JsonObject, JsonObject>? = null
@@ -206,6 +206,11 @@ internal class HarnessRuntime(
                             val params = message.getValue("params").jsonObject
                             val operation = buildJsonObject { put("toolCall", params["toolCall"] ?: JsonNull); put("options", params["options"] ?: JsonNull) }
                             val digest = MessageDigest.getInstance("SHA-256").digest(operation.toString().toByteArray()).toHexString()
+                            val toolCall = params["toolCall"] as? JsonObject
+                            val details = toolCall?.string("toolCallId")?.let(tools::get)
+                            if (toolCall != null && details != null) {
+                                message = withParam(message, "toolCall", describeTool(toolCall, details))
+                            }
                             message = withMeta(message, "boscaOperationDigest", digest)
                         }
                         message = redact(message).jsonObject
@@ -237,7 +242,10 @@ internal class HarnessRuntime(
                             when (update?.string("sessionUpdate")) {
                                 "config_option_update" -> updateOptions(update["configOptions"])
                                 "tool_call", "tool_call_update" -> update.string("toolCallId")?.let { tool ->
-                                    if (update.string("status") in listOf("completed", "failed")) tools.remove(tool) else tools.add(tool)
+                                    val details = toolDetails(update)
+                                    if (update.string("status") in listOf("completed", "failed")) tools.remove(tool)
+                                    else tools[tool] = JsonObject(tools[tool].orEmpty() + details)
+                                    if ("content" in details) message = withParam(message, "update", describeTool(update, details))
                                 }
                             }
                             activeTurn?.let { journal(it, message) }
@@ -263,6 +271,52 @@ internal class HarnessRuntime(
             if (failure != null) stopHarnessProcess(child, privateNamespace)
         }
     }
+
+    private fun toolDetails(update: JsonObject) = buildJsonObject {
+        val input = (update["rawInput"] as? JsonObject)?.takeIf { it["server"] == JsonPrimitive("bosca") }
+        val arguments = input?.get("arguments") as? JsonObject
+        val action = (arguments?.get("action") as? JsonPrimitive)?.takeIf {
+            it.isString && it.content.matches(Regex("[a-z][a-z0-9_]{0,31}"))
+        }?.content
+        update.string("title")?.takeIf(String::isNotBlank)?.let { title ->
+            put("title", action?.let { "$title ($it)" } ?: title)
+        }
+        (update["locations"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { put("locations", it) }
+        if (input?.get("tool") != JsonPrimitive("bosca_graphql") || arguments == null) return@buildJsonObject
+        val fields = when (action) {
+            "execute" -> listOf("query", "operationName")
+            "search" -> listOf("query")
+            "type" -> listOf("typeName")
+            else -> return@buildJsonObject
+        }
+        val preview = JsonObject(arguments.filter { (key, value) -> key in fields && value is JsonPrimitive && value.isString })
+        if (fields.first() !in preview) return@buildJsonObject
+        putJsonArray("content") {
+            add(buildJsonObject {
+                put("type", "content")
+                putJsonObject("content") {
+                    put("type", "resource")
+                    putJsonObject("resource") {
+                        put("uri", "bosca://graphql/requests/$action")
+                        put("mimeType", "application/json")
+                        put("text", preview.toString())
+                    }
+                }
+            })
+        }
+    }
+
+    private fun describeTool(call: JsonObject, details: JsonObject) = buildJsonObject {
+        call.forEach(::put)
+        if (call.string("title").isNullOrBlank()) details["title"]?.let { put("title", it) }
+        if ((call["locations"] as? JsonArray).isNullOrEmpty()) details["locations"]?.let { put("locations", it) }
+        (details["content"] as? JsonArray)?.let { preview ->
+            put("content", JsonArray(((call["content"] as? JsonArray).orEmpty() + preview).distinct()))
+        }
+    }
+
+    private fun withParam(message: JsonObject, key: String, value: JsonElement): JsonObject =
+        JsonObject(message + ("params" to JsonObject(message.getValue("params").jsonObject + (key to value))))
 
     // Bound native output before allocating its JSON tree, including a line with no delimiter.
     private fun readMessage(input: InputStream): String? {

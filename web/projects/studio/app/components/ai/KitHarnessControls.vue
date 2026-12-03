@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KitHarnessContent from './KitHarnessContent.vue'
 import { harnessStateLabel } from '~/utils/kitHarness'
 import type { HarnessApproval, HarnessState } from '~/utils/kitHarness'
 defineProps<{ state?: HarnessState | null; approvals: HarnessApproval[]; processing: boolean; busy: boolean }>()
@@ -32,6 +33,9 @@ defineEmits<{ cancel: []; activate: []; archive: []; decide: [id: string, option
     <article v-for="approval in approvals" :key="approval.id" class="harness-approval">
       <strong>{{ approval.request.toolCall.title || 'Permission requested' }}</strong>
       <p v-if="approval.request.toolCall.locations?.length">{{ approval.request.toolCall.locations.map(location => location.path).join(', ') }}</p>
+      <div v-if="approval.request.toolCall.content?.length" class="harness-approval-content">
+        <KitHarnessContent v-for="(content, index) in approval.request.toolCall.content" :key="index" :content="content" />
+      </div>
       <div class="harness-decisions">
         <Button
           v-for="option in approval.request.permissions"
@@ -51,5 +55,6 @@ defineEmits<{ cancel: []; activate: []; archive: []; decide: [id: string, option
 .harness-failure { margin: 0; font-size: 13px; color: var(--fg-2); }
 .harness-approval { border: 1px solid var(--line); background: var(--bg-1); border-radius: var(--r-sm); padding: 12px; font-size: 13px; }
 .harness-approval p { overflow-wrap: anywhere; }
+.harness-approval-content { display: grid; gap: 8px; margin-top: 10px; }
 .harness-decisions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 </style>
