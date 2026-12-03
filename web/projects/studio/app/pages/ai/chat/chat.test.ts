@@ -9,6 +9,47 @@ import KitHarnessContext from '~/components/ai/KitHarnessContext.vue'
 vi.mock('json-editor-vue', () => ({ default: { template: '<div />' } }))
 
 describe('Kit chat page', () => {
+  it('keeps progress in the composer from send through a stale ready snapshot and restore', async () => {
+    const previous = { id: 'previous', sessionId: 'chat', author: 'user', created: 'earlier',
+      event: { parts: [{ type: 'text', text: 'Earlier question' }] } }
+    const session = { id: 'chat', title: 'Conversation', processing: false, messages: [previous],
+      harnessState: { state: 'READY', cancellationRequested: false }, harnessApprovals: [] }
+    const data = ref({ chatSessions: { session } })
+    let finishSend: (value: unknown) => void = () => {}
+    const mutation = vi.fn(() => new Promise(resolve => { finishSend = resolve }))
+    vi.stubGlobal('useRoute', () => ({ params: { id: 'chat' }, query: {} }))
+    vi.stubGlobal('useCurrentSubsystem', () => ({ accent: '#123' }))
+    vi.stubGlobal('buildBreadcrumb', () => [])
+    vi.stubGlobal('useGraphQL', () => ({ mutation,
+      useAsyncQuery: () => ({ data, status: ref('success'), refresh: vi.fn() }), useSubscription: vi.fn(),
+    }))
+    const wrapper = mount(Chat, { global: { components: { KitHarnessControls }, stubs: {
+      PageShell: { template: '<main><slot /></main>' }, PageHeader: true, Icon: true,
+      Button: { template: '<button><slot /></button>' }, KitMessageContent: true,
+    } } })
+    const composer = wrapper.get('.chat-input-wrap')
+    expect(composer.find('.harness-spinner').exists()).toBe(false)
+    await composer.get('textarea').setValue('New question')
+    await composer.get('.chat-send').trigger('click')
+    expect(composer.get('.harness-status').text()).toBe('Kit is working…')
+    expect(composer.find('.harness-spinner').exists()).toBe(true)
+    data.value.chatSessions.session = { ...session }
+    finishSend({})
+    await flushPromises()
+    expect(composer.find('.harness-spinner').exists()).toBe(true)
+    data.value.chatSessions.session = { ...session, harnessState: { state: 'RESUMING', cancellationRequested: false } }
+    await flushPromises()
+    expect(composer.get('.harness-status').text()).toBe('Restoring session…')
+    expect(composer.find('.harness-spinner').exists()).toBe(true)
+    data.value.chatSessions.session = { ...session, messages: [...session.messages,
+      { ...previous, id: 'confirmed', event: { parts: [{ type: 'text', text: 'New question' }] } },
+    ] }
+    await flushPromises()
+    expect(composer.find('.harness-spinner').exists()).toBe(false)
+    expect(composer.get('.harness-status').text()).toBe('Ready')
+    wrapper.unmount()
+  })
+
   afterEach(() => vi.useRealTimers())
 
   it('refreshes warm archival and recoverable cleanup without sending activity mutations', async () => {
@@ -58,7 +99,8 @@ describe('Kit chat page', () => {
   it('merges snapshots without duplicates and sends permission and cancellation mutations', async () => {
     vi.useFakeTimers()
     const snapshot = (revision: number, text: string) => ({ id: 'turn', author: 'kit', sessionId: 'chat', created: 'now',
-      event: { type: 'harness-turn', turnId: 'turn', generation: 1, epoch: 2, revision, status: 'STREAMING', text },
+      event: { type: 'harness-turn', turnId: 'turn', generation: 1, epoch: 2, revision, status: 'STREAMING', text,
+        tools: [{ toolCallId: 'tool', title: 'mcp.bosca.analytics_query', status: 'failed' }] },
     })
     const storedGraphQL = { data: { title: 'Stored answer', value: null }, errors: [{ message: 'A field was denied' }] }
     const legacy = { id: 'saved-graphql', author: 'kit', sessionId: 'chat', created: 'earlier',
@@ -99,6 +141,11 @@ describe('Kit chat page', () => {
     expect(wrapper.findAllComponents(KitHarnessTurn)).toHaveLength(1)
     expect(wrapper.text()).toContain('Newest')
     expect(wrapper.text()).not.toContain('Delayed')
+    expect(wrapper.text()).not.toContain('mcp.bosca.analytics_query')
+    const toolActivity = wrapper.get('.chat-tool-activity input')
+    await toolActivity.setValue(true)
+    expect(wrapper.text()).toContain('mcp.bosca.analytics_query')
+    await toolActivity.setValue(false)
     expect(wrapper.getComponent({ name: 'KitGraphQLResult' }).props()).toEqual({ data: storedGraphQL, dataType: '[Metadata]', sdl: 'type Metadata { title: String }' })
     subscriptions.AiChatHistory!({ aiChatHistory: legacy })
     subscriptions.AiChatHistory!({ aiChatHistory: { id: 'null-result', author: 'kit', event: { type: 'graphql-result', data: null } } })
@@ -125,14 +172,21 @@ describe('Kit chat page', () => {
     await flushPromises()
     expect(mutation.mock.calls[1]![1]).toEqual({ id: 'chat' })
     expect(refresh).toHaveBeenCalledTimes(2)
-    await wrapper.findAll('button').find(button => button.text() === 'Add content')!.trigger('click')
+    data.value.chatSessions.session.harnessApprovals = []
+    await flushPromises()
+    const context = wrapper.get('.chat-input-footer .harness-context')
+    await context.get('button[aria-haspopup="dialog"]').trigger('click')
+    expect(context.get('dialog').element.open).toBe(true)
+    await context.findAll('dialog button').find(button => button.text() === 'Add content')!.trigger('click')
+    expect(context.get('dialog').element.open).toBe(false)
     await wrapper.get('[data-testid="select-source"]').trigger('click')
     await flushPromises()
     expect(mutation.mock.calls[2]![1]).toEqual({ id: 'chat', source: 'document' })
     expect(mutation.mock.calls[2]![0].definitions[0].name.value).toBe('AddKitContextContent')
     expect(wrapper.find('[data-testid="select-source"]').exists()).toBe(false)
     expect(refresh).toHaveBeenCalledTimes(3)
-    await wrapper.findAll('button').find(button => button.text() === 'Add Git file')!.trigger('click')
+    await context.get('button[aria-haspopup="dialog"]').trigger('click')
+    await context.findAll('dialog button').find(button => button.text() === 'Add Git file')!.trigger('click')
     await wrapper.get('[data-testid="select-git"]').trigger('click')
     await flushPromises()
     expect(mutation.mock.calls[3]![1]).toEqual({ id: 'chat', source: { kind: 'GIT_FILE', id: 'repository', ref: 'main', path: 'plan.md' } })

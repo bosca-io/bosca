@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import gql from 'graphql-tag'
+import { useLocalStorage } from '@vueuse/core'
 import KitGraphQLResult from '~/components/ai/KitGraphQLResult.vue'
-import { decodeChatEvent, harnessEvent, newerHarnessEvent } from '~/utils/kitHarness'
+import { decodeChatEvent, harnessEvent, harnessToolArtifacts, newerHarnessEvent } from '~/utils/kitHarness'
 import type { HarnessApproval, HarnessEvent, HarnessState, HarnessSettings, HarnessContext, HarnessSourceSelection } from '~/utils/kitHarness'
 
 definePageMeta({
@@ -315,8 +316,12 @@ const processing = ref(Boolean(handoff))
 const input = ref('')
 const sending = ref(false)
 const controlling = ref(false)
+const showToolActivity = useLocalStorage('bosca:kit:tool-activity', false, { initOnMounted: true })
+const turnPending = computed(() => sending.value || processing.value
+  || messages.value.some(message => message.id.startsWith('optimistic-')))
 const visibleMessages = computed(() => messages.value.filter(message => message.kind !== 'harness'
-  || message.event.text || message.event.plan.length || message.event.tools.length || message.event.content.length
+  || message.event.text || message.event.content.length || harnessToolArtifacts(message.event).length
+  || (showToolActivity.value && (message.event.plan.length || message.event.tools.length))
   || ['CANCELLED', 'INTERRUPTED', 'FAILED'].includes(message.event.status)))
 
 function mergeMessage(current: ChatMessage | undefined, incoming: ChatMessage): ChatMessage {
@@ -343,11 +348,7 @@ function syncFromSession(s: ChatSession | null | undefined) {
   const returned = new Set(parsed.map(message => message.id))
   const live = messages.value.filter(message => !message.id.startsWith('optimistic-') && !returned.has(message.id))
   messages.value = [...parsed.map(message => mergeMessage(known.get(message.id), message)), ...live, ...pending]
-  // Don't let that initial empty-session load clear the "thinking" state we set
-  // optimistically for a handed-off message that hasn't been sent yet.
-  if (parsed.length || !pending.length) {
-    processing.value = s.processing ?? false
-  }
+  processing.value = s.processing ?? false
 }
 
 watch(session, syncFromSession, { immediate: true })
@@ -391,8 +392,8 @@ let pollTimer: ReturnType<typeof setInterval> | undefined
 
 const shouldPoll = computed(() => {
   const state = session.value?.harnessState
-  return processing.value || Boolean(state?.cancellationRequested)
-    || ['STARTING', 'RESUMING', 'READY', 'STOPPING'].includes(state?.state ?? '')
+  return turnPending.value || Boolean(state?.cancellationRequested)
+    || ['STARTING', 'RESUMING', 'READY', 'BUSY', 'WAITING_FOR_APPROVAL', 'STOPPING'].includes(state?.state ?? '')
     || (state?.state === 'STOPPED' && Boolean(state.failure))
 })
 
@@ -570,18 +571,6 @@ onUnmounted(() => {
     </template>
 
     <div class="chat-layout">
-      <KitHarnessContext
-        v-if="session?.harnessContext"
-        :context="session.harnessContext"
-        :attachments="session.attachments"
-        :collection-attachments="session.collectionAttachments"
-        :saving="savingContext"
-        @add-content="contentPickerOpen = true"
-        @add-collection="collectionPickerOpen = true"
-        @add-work-ops="domainPicker = 'workops'"
-        @add-git="domainPicker = 'git'"
-        @clear="clearDomainContext"
-        @remove="(kind, id, ref, path) => changeContext(kind, id, true, ref, path)" />
       <KitHarnessSettings
         v-if="session?.harnessSettings"
         :settings="session.harnessSettings"
@@ -589,22 +578,12 @@ onUnmounted(() => {
         @change="setHarnessSettings"
         @model="(model, reasoning) => setHarnessSettings(session?.harnessSettings?.effectiveProfile ?? null, undefined, { model, reasoning })"
         @connections="keys => setHarnessSettings(session?.harnessSettings?.requestedProfile ?? session?.harnessSettings?.effectiveProfile ?? null, keys)" />
-      <KitHarnessControls
-        :state="session?.harnessState"
-        :approvals="session?.harnessApprovals ?? []"
-        :processing="processing"
-        :busy="controlling"
-        @cancel="cancelWork"
-        @activate="changeRuntime(true)"
-        @archive="changeRuntime(false)"
-        @decide="decidePermission"
-      />
       <div ref="messagesEl" class="chat-messages">
         <div v-if="!messages.length && queryStatus === 'pending'" class="chat-loading">
           <Icon name="wand" :size="24" color="var(--fg-4)" />
           <span>Loading conversation…</span>
         </div>
-        <div v-else-if="!messages.length && !processing" class="chat-loading">
+        <div v-else-if="!messages.length && !turnPending" class="chat-loading">
           <Icon name="wand" :size="24" :color="accent" />
           <span>Start a conversation with Kit</span>
         </div>
@@ -626,7 +605,7 @@ onUnmounted(() => {
               <KitMessageContent v-if="msg.role === 'assistant'" :text="msg.text" />
               <template v-else>{{ msg.text }}</template>
             </div>
-            <KitHarnessTurn v-else-if="msg.kind === 'harness'" :event="msg.event" />
+            <KitHarnessTurn v-else-if="msg.kind === 'harness'" :event="msg.event" :show-tool-activity="showToolActivity" />
             <KitGraphQLResult
               v-else-if="msg.kind === 'graphql'"
               :data="msg.data"
@@ -648,14 +627,19 @@ onUnmounted(() => {
             </template>
           </div>
         </TransitionGroup>
-        <div v-if="processing && !session?.harnessState" class="chat-processing">
-          <span class="chat-processing-dot" />
-          <span>Kit is thinking…</span>
-        </div>
       </div>
 
       <div class="chat-input-area">
         <div class="chat-input-wrap">
+          <KitHarnessControls
+            :state="session?.harnessState"
+            :approvals="session?.harnessApprovals ?? []"
+            :processing="turnPending"
+            :busy="controlling"
+            @cancel="cancelWork"
+            @activate="changeRuntime(true)"
+            @archive="changeRuntime(false)"
+            @decide="decidePermission" />
           <textarea
             v-model="input"
             class="chat-textarea"
@@ -665,7 +649,21 @@ onUnmounted(() => {
             @keydown.enter.exact.prevent="onSubmit"
           />
           <div class="chat-input-footer">
+            <KitHarnessContext
+              v-if="session?.harnessContext"
+              :context="session.harnessContext"
+              :attachments="session.attachments"
+              :collection-attachments="session.collectionAttachments"
+              :saving="savingContext"
+              @add-content="contentPickerOpen = true"
+              @add-collection="collectionPickerOpen = true"
+              @add-work-ops="domainPicker = 'workops'"
+              @add-git="domainPicker = 'git'"
+              @clear="clearDomainContext"
+              @remove="(kind, id, ref, path) => changeContext(kind, id, true, ref, path)" />
+            <label class="chat-tool-activity"><input v-model="showToolActivity" type="checkbox"> Tool activity</label>
             <Button
+              class="chat-send"
               primary
               size="sm"
               icon="arrowRight"
@@ -811,28 +809,6 @@ onUnmounted(() => {
   white-space: pre-wrap;
 }
 
-.chat-processing {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--fg-2);
-  padding: 8px 16px;
-}
-
-.chat-processing-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: v-bind(accent);
-  animation: pulse-dot 1.2s ease-in-out infinite;
-}
-
-@keyframes pulse-dot {
-  0%, 100% { opacity: 0.3; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1); }
-}
-
 .chat-input-area {
   flex-shrink: 0;
   padding: 16px 0;
@@ -863,8 +839,12 @@ onUnmounted(() => {
 
 .chat-input-footer {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
   padding: 8px 12px;
   border-top: 1px solid color-mix(in oklch, var(--line) 50%, transparent);
 }
+
+.chat-send { margin-left: auto; }
+.chat-tool-activity { display: flex; align-items: center; gap: 5px; color: var(--fg-2); font-size: 12px; }
 </style>
