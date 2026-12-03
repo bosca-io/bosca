@@ -520,6 +520,27 @@ class HarnessRuntimeTest {
         assertEquals(0, runtime.status().pendingPermissions)
     }
 
+    @Test fun `finished turn with unfinished tool updates leaves the warm session usable`() = runBlocking {
+        socket { socket, messages ->
+            send(socket, "session/new", buildJsonObject {}); response(messages)
+            val first = Uuid.random().toString()
+            send(socket, "session/prompt", prompt(first, "unfinished-tool-update"))
+            val events = response(messages)
+            assertEquals("end_turn", events.last().getValue("result").jsonObject.string("stopReason"))
+            assertTrue(events.any { it["params"]?.jsonObject?.get("update")?.jsonObject?.string("toolCallId") == "exec-unfinished" })
+            val lateUpdate = messages.receive().getValue("params").jsonObject.getValue("update").jsonObject
+            assertEquals("exec-late", lateUpdate.string("toolCallId"))
+
+            val followUp = Uuid.random().toString()
+            send(socket, "session/prompt", prompt(followUp, "follow-up"))
+            val result = response(messages).last()
+            assertEquals("end_turn", result["result"]?.jsonObject?.string("stopReason"), result.toString())
+            assertTrue(assertNotNull(runtime.turn(followUp)).complete)
+        }
+        runtime.archive(epoch)
+        assertEquals(KitRuntimePhase.ARCHIVED, runtime.status().phase)
+    }
+
     @Test fun `GraphQL approval carries the same operation preview as the tool update`() = runBlocking {
         val turn = Uuid.random().toString()
         socket { socket, messages ->

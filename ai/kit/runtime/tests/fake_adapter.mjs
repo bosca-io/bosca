@@ -12,6 +12,10 @@ let initialized = false, active = null, model = 'small', reasoning = 'medium';
 const sessions = new Set(), callbacks = new Map();
 const emit = message => process.stdout.write(JSON.stringify(message) + '\n');
 const save = (file, value) => writeFileSync(join(home, file), value);
+function emitToolInProgress(toolCallId) {
+  emit({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'native-test', update: {
+    sessionUpdate: 'tool_call_update', toolCallId, status: 'in_progress' } } });
+}
 function options() {
   const option = (id, category, currentValue, values) => ({ id, name: id, category, type: 'select', currentValue, options: values.map(value => ({ value, name: value })) });
   return [option('model', 'model', model, ['small', 'large']), option('reasoning_effort', 'thought_level', reasoning,
@@ -85,10 +89,12 @@ async function prompt(request, current) {
       save('rich-results-emitted', text);
       if (text === 'rich-results-recovery') while (!existsSync(join(dirname(home), 'release-rich-results'))) await delay(10, null, { signal });
     }
+    if (text === 'unfinished-tool-update') emitToolInProgress('exec-unfinished');
     mkdirSync(dirname(join(home, nativeState)), { recursive: true }); save(nativeState, text);
     emit({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'native-test', update: {
       sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: text === 'leak' ? process.env.TEST_SECRET_TOKEN : 'saved:' + text } } } });
     emit({ jsonrpc: '2.0', id: request.id, result: { stopReason: 'end_turn' } });
+    if (text === 'unfinished-tool-update') emitToolInProgress('exec-late');
   } catch (failure) {
     if (failure.name !== 'AbortError') throw failure;
     emit({ jsonrpc: '2.0', id: request.id, result: { stopReason: 'cancelled' } });

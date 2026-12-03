@@ -230,8 +230,12 @@ internal class HarnessRuntime(
                                 }
                             }
                             request.turn?.let { turn ->
-                                journal(turn, message); turns[turn] = true; activeTurn = null
-                                if (message["result"]?.jsonObject?.string("stopReason") == "cancelled") { callbacks.clear(); tools.clear() }
+                                journal(turn, message)
+                                turns[turn] = true
+                                activeTurn = null
+                                // Ending a prompt retires its tool updates, even if individual completion updates are missing.
+                                tools.clear()
+                                if (message["result"]?.jsonObject?.string("stopReason") == "cancelled") callbacks.clear()
                             }
                         } else {
                             if (id != null) {
@@ -243,8 +247,10 @@ internal class HarnessRuntime(
                                 "config_option_update" -> updateOptions(update["configOptions"])
                                 "tool_call", "tool_call_update" -> update.string("toolCallId")?.let { tool ->
                                     val details = toolDetails(update)
-                                    if (update.string("status") in listOf("completed", "failed")) tools.remove(tool)
-                                    else tools[tool] = JsonObject(tools[tool].orEmpty() + details)
+                                    if (activeTurn != null) {
+                                        if (update.string("status") in listOf("completed", "failed")) tools.remove(tool)
+                                        else tools[tool] = JsonObject(tools[tool].orEmpty() + details)
+                                    }
                                     if ("content" in details) message = withParam(message, "update", describeTool(update, details))
                                 }
                             }
