@@ -8,7 +8,13 @@ export interface HarnessApproval {
   id: string
   expires: string
   request: {
-    toolCall: { title?: string; kind?: string; locations?: { path: string }[]; content?: Record<string, unknown>[] }
+    toolCall: {
+      title?: string
+      kind?: string
+      rawInput?: unknown
+      locations?: { path: string }[]
+      content?: Record<string, unknown>[]
+    }
     permissions: { optionId: string; name: string; kind: string }[]
   }
 }

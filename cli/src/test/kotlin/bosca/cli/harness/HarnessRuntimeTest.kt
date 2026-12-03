@@ -544,6 +544,30 @@ class HarnessRuntimeTest {
         }
     }
 
+    @Test fun `approval includes the requested MCP operation before any tool update`() = runBlocking {
+        socket { socket, messages ->
+            send(socket, "session/new", buildJsonObject {}); response(messages)
+            val turn = Uuid.random().toString()
+            send(socket, "session/prompt", prompt(turn, "mcp-approval-before-start"))
+            val approval = messages.receive()
+            assertEquals("session/request_permission", approval.string("method"))
+            val tool = approval.getValue("params").jsonObject.getValue("toolCall").jsonObject
+            assertEquals("Allow the bosca MCP server to run tool \"bosca_graphql\"?", tool.string("title"))
+            assertEquals(buildJsonObject { put("server", "bosca"); put("tool", "bosca_graphql"); put("action", "execute") }, tool["rawInput"])
+            val resource = tool.getValue("content").jsonArray.single().jsonObject
+                .getValue("content").jsonObject.getValue("resource").jsonObject
+            val preview = Json.parseToJsonElement(resource.getValue("text").jsonPrimitive.content).jsonObject
+            assertEquals("Count", preview.string("operationName"))
+            assertContains(requireNotNull(preview.string("query")), "[redacted]")
+            val receipt = assertNotNull(runtime.turn(turn)).messages.single()
+            assertEquals(approval, receipt)
+            assertFalse("private-input" in receipt.toString())
+            assertFalse(secret in receipt.toString())
+            call("/v1/cancel", "{\"turnId\":\"$turn\"}").use { assertEquals(200, it.code) }
+            response(messages)
+        }
+    }
+
     @Test fun `cancellation settles permission waits and drops late decisions`() = runBlocking {
         for (text in listOf("wait", "permission")) socket { socket, messages ->
             send(socket, "session/new", buildJsonObject {}); response(messages)

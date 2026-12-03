@@ -64,6 +64,7 @@ describe('Harness conversation', () => {
     })
     await approval.vm.$nextTick()
     expect(approval.get('dialog').element.open).toBe(true)
+    expect(approval.get('dialog h2').text()).toBe('Allow Kit to use a tool?')
     expect(approval.get('dialog strong').text()).toBe(title)
     expect(approval.get('dialog pre').text()).toBe(query)
     expect(approval.get('dialog').text()).toContain('GraphQL operation · Rename')
@@ -80,6 +81,74 @@ describe('Harness conversation', () => {
     await transcript.setProps({ showToolActivity: true })
     expect(transcript.get('details pre').text()).toBe(query)
     expect(transcript.get('summary').text()).toContain('failed')
+  })
+
+  it('identifies execution approvals and shows command details when the harness sends them', async () => {
+    const request = {
+      id: 'approval', expires: 'later',
+      request: {
+        toolCall: { kind: 'execute' },
+        permissions: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'allow_always', name: 'Always allow', kind: 'allow_always' },
+          { optionId: 'cancel', name: 'Cancel', kind: 'reject_once' },
+        ],
+      },
+    }
+    const wrapper = mount(KitHarnessControls, {
+      props: { approvals: [request], processing: true, busy: false },
+      global: { stubs: { Button } },
+    })
+    const dialog = wrapper.get('dialog')
+    expect(dialog.get('h2').text()).toBe('Kit requested permission')
+    expect(dialog.text()).toContain('The harness did not identify the operation.')
+    expect(dialog.findAll('button').map(button => button.text())).toEqual(['Close', 'Cancel'])
+
+    const command = 'cat "<script>draft</script>"'
+    await wrapper.setProps({ approvals: [{
+      ...request,
+      request: {
+        ...request.request,
+        toolCall: {
+          kind: 'execute', rawInput: { command, cwd: '/workspace', unrelated: 'private data' },
+        },
+      },
+    }] })
+    expect(dialog.get('pre').text()).toBe(command)
+    expect(dialog.text()).toContain('/workspace')
+    expect(dialog.text()).not.toContain('private data')
+    expect(dialog.find('script').exists()).toBe(false)
+    expect(dialog.text()).not.toContain('did not identify')
+    expect(dialog.findAll('button').map(button => button.text())).toContain('Allow')
+
+    await wrapper.setProps({ approvals: [{
+      ...request,
+      request: {
+        ...request.request,
+        toolCall: { kind: 'execute', rawInput: { url: 'https://example.test/search?key=secret' } },
+      },
+    }] })
+    expect(dialog.get('h2').text()).toBe('Allow Kit to connect to a network host?')
+    expect(dialog.get('code').text()).toBe('example.test')
+    expect(dialog.text()).not.toContain('key=secret')
+
+    await wrapper.setProps({ approvals: [{
+      ...request,
+      request: {
+        ...request.request,
+        toolCall: {
+          kind: 'execute',
+          title: 'Allow the bosca MCP server to run tool "content_metadata"?',
+          rawInput: { server: 'bosca', tool: 'content_metadata', action: 'find' },
+        },
+      },
+    }] })
+    expect(dialog.get('h2').text()).toBe('Allow Kit to use a tool?')
+    expect(dialog.get('strong').text()).toBe('Allow the bosca MCP server to run tool "content_metadata"?')
+    expect(dialog.get('code').text()).toBe('find')
+    expect(dialog.text()).toContain('future calls to this tool with different arguments')
+    expect(dialog.findAll('button').map(button => button.text())).toContain('Always allow')
+    wrapper.unmount()
   })
 
   it('labels a GraphQL schema search with the term the harness requested', () => {

@@ -1,0 +1,21 @@
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -32610,6 +32610,18 @@
+ var ElicitationReporter = class {
+   static permission(params, isToolApproval, correlatedCallId, nextStandaloneToolCallId) {
+     if (params.mode === "form" || params.mode === "openai/form") {
++      if (isToolApproval) {
++        const prefix = `Allow the ${params.serverName} MCP server to run tool "`;
++        const tool = params.message.startsWith(prefix) && params.message.endsWith('"?')
++          ? params.message.slice(prefix.length, -2) : void 0;
++        return {
++          toolCallId: correlatedCallId ?? nextStandaloneToolCallId(),
++          kind: "execute",
++          status: "pending",
++          title: params.message,
++          input: { server: params.serverName, tool, arguments: params._meta?.tool_params }
++        };
++      }
+       if (correlatedCallId !== void 0) {
+         return { toolCallId: correlatedCallId, kind: "execute", status: "pending" };
+       }

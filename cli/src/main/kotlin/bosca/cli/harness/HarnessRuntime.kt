@@ -207,9 +207,9 @@ internal class HarnessRuntime(
                             val operation = buildJsonObject { put("toolCall", params["toolCall"] ?: JsonNull); put("options", params["options"] ?: JsonNull) }
                             val digest = MessageDigest.getInstance("SHA-256").digest(operation.toString().toByteArray()).toHexString()
                             val toolCall = params["toolCall"] as? JsonObject
-                            val details = toolCall?.string("toolCallId")?.let(tools::get)
-                            if (toolCall != null && details != null) {
-                                message = withParam(message, "toolCall", describeTool(toolCall, details))
+                            if (toolCall != null) {
+                                val isMcpApproval = (params["_meta"] as? JsonObject)?.get("is_mcp_tool_approval") == JsonPrimitive(true)
+                                message = withParam(message, "toolCall", describeApproval(toolCall, isMcpApproval))
                             }
                             message = withMeta(message, "boscaOperationDigest", digest)
                         }
@@ -272,12 +272,30 @@ internal class HarnessRuntime(
         }
     }
 
+    private fun describeApproval(call: JsonObject, isMcpApproval: Boolean): JsonObject {
+        val tracked = call.string("toolCallId")?.let(tools::get)
+        val described = if (tracked == null) call else describeTool(call, tracked)
+        val input = call["rawInput"] as? JsonObject ?: return described
+        val server = input.string("server")
+        if (!isMcpApproval || server.isNullOrBlank()) return described
+        val identity = buildJsonObject {
+            put("server", server)
+            input.string("tool")?.let { put("tool", it) }
+            toolAction(input["arguments"] as? JsonObject)?.let { put("action", it) }
+        }
+        // Keep the native tool identity and permitted previews in the approval receipt.
+        return JsonObject(describeTool(described, toolDetails(call)) + ("rawInput" to identity))
+    }
+
+    private fun toolAction(arguments: JsonObject?) =
+        (arguments?.get("action") as? JsonPrimitive)?.takeIf {
+            it.isString && it.content.matches(Regex("[a-z][a-z0-9_]{0,31}"))
+        }?.content
+
     private fun toolDetails(update: JsonObject) = buildJsonObject {
         val input = (update["rawInput"] as? JsonObject)?.takeIf { it["server"] == JsonPrimitive("bosca") }
         val arguments = input?.get("arguments") as? JsonObject
-        val action = (arguments?.get("action") as? JsonPrimitive)?.takeIf {
-            it.isString && it.content.matches(Regex("[a-z][a-z0-9_]{0,31}"))
-        }?.content
+        val action = toolAction(arguments)
         update.string("title")?.takeIf(String::isNotBlank)?.let { title ->
             put("title", action?.let { "$title ($it)" } ?: title)
         }
