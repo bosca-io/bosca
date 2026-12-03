@@ -11,9 +11,12 @@ import kotlinx.serialization.json.*
 internal object CodexAcpToolContent {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun extract(input: JsonElement?, output: JsonElement?): List<ToolCallContent>? {
-        val identity = input as? JsonObject ?: return null
-        if (identity.string("server").isNullOrBlank() || identity.string("tool").isNullOrBlank()) return null
+    fun isMcpCall(input: JsonElement?): Boolean {
+        val identity = input as? JsonObject ?: return false
+        return !identity.string("server").isNullOrBlank() && !identity.string("tool").isNullOrBlank()
+    }
+
+    fun extract(output: JsonElement?): List<ToolCallContent>? {
         val result = (output as? JsonObject)?.get("result") as? JsonObject ?: return null
         val content = result["content"] as? JsonArray ?: return null
         val blocks = content.mapNotNull { value ->

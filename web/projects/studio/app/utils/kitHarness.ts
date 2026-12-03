@@ -8,7 +8,7 @@ export interface HarnessApproval {
   id: string
   expires: string
   request: {
-    toolCall: { title?: string; kind?: string; locations?: { path: string }[] }
+    toolCall: { title?: string; kind?: string; locations?: { path: string }[]; content?: Record<string, unknown>[] }
     permissions: { optionId: string; name: string; kind: string }[]
   }
 }
@@ -81,6 +81,26 @@ export function safeHarnessLink(value: unknown): string | null {
 }
 
 const resourceUuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+
+/** The runtime supplies the proposed operation as an embedded resource. */
+export function harnessGraphQLRequest(resource: Record<string, unknown> | undefined) {
+  if (resource?.mimeType !== 'application/json' || typeof resource.uri !== 'string' || !resource.uri.startsWith('bosca://graphql/requests/')) return null
+  const request = decodeChatEvent(resource.text)
+  switch (resource.uri) {
+    case 'bosca://graphql/requests/execute':
+      if (typeof request?.query === 'string') return {
+        label: typeof request.operationName === 'string' ? `GraphQL operation · ${request.operationName}` : 'GraphQL operation',
+        text: request.query,
+      }
+      break
+    case 'bosca://graphql/requests/search':
+      if (typeof request?.query === 'string') return { label: 'GraphQL schema search', text: request.query }
+      break
+    case 'bosca://graphql/requests/type':
+      if (typeof request?.typeName === 'string') return { label: 'GraphQL type lookup', text: request.typeName }
+  }
+  return null
+}
 
 /** GraphQL envelopes are rendered from the embedded result; the URI is never fetched. */
 export function harnessGraphQLResource(resource: Record<string, unknown> | undefined) {

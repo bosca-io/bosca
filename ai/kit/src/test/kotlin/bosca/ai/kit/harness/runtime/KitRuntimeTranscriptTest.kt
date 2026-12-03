@@ -43,6 +43,33 @@ class KitRuntimeTranscriptTest {
     }
 
     @Test
+    fun `GraphQL request stays visible when the result arrives in a later update without input`() {
+        val transcript = KitRuntimeTranscript(session, turn, json)
+        transcript.accept(json.decodeFromString(SessionUpdate.serializer(), """{
+          "sessionUpdate":"tool_call","toolCallId":"graphql","title":"mcp.bosca.bosca_graphql",
+          "rawInput":{"server":"bosca","tool":"bosca_graphql"},
+          "content":[{"type":"content","content":{"type":"resource","resource":{
+            "uri":"bosca://graphql/requests/execute","mimeType":"application/json","text":"{\"query\":\"{ content { __typename } }\"}"
+          }}}]
+        }"""))
+        val result = json.decodeFromString(SessionUpdate.serializer(), """{
+          "sessionUpdate":"tool_call_update","toolCallId":"graphql","status":"failed",
+          "rawOutput":{"result":{"content":[{"type":"resource","resource":{
+            "uri":"bosca://graphql/results/execute","mimeType":"application/json","text":"{\"errors\":[{\"message\":\"Denied\"}]}"
+          }}]}}
+        }""")
+        repeat(2) { transcript.accept(result) }
+        val snapshot = assertNotNull(transcript.snapshot(force = true)).event
+        val tool = json.decodeFromJsonElement(KitHarnessTurnEvent.serializer(), snapshot).tools.single()
+        val resources = tool.getValue("content").jsonArray.map {
+            it.jsonObject.getValue("content").jsonObject.getValue("resource").jsonObject
+        }
+        assertEquals(listOf("bosca://graphql/requests/execute", "bosca://graphql/results/execute"),
+            resources.map { it.getValue("uri").jsonPrimitive.content })
+        assertFalse(snapshot.toString().contains("rawOutput"))
+    }
+
+    @Test
     fun `unrelated opaque tool output is never promoted to display content`() {
         val transcript = KitRuntimeTranscript(session, turn, json)
         transcript.accept(SessionUpdate.ToolCall(ToolCallId("shell"), "Shell", rawOutput =

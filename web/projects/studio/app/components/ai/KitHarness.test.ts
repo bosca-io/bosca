@@ -50,6 +50,42 @@ describe('Harness conversation', () => {
     expect(harnessGraphQLResource({ ...resource, text: '{"data":null}' })).toEqual({ data: null })
   })
 
+  it('shows the proposed GraphQL operation before the approval choices and in the tool transcript', async () => {
+    const query = 'mutation Rename { rename(name: "<script>example</script>") }'
+    const content = { type: 'content', content: { type: 'resource', resource: {
+      uri: 'bosca://graphql/requests/execute', mimeType: 'application/json', text: JSON.stringify({ query, operationName: 'Rename' }),
+    } } }
+    const title = 'mcp.bosca.bosca_graphql (execute)'
+    const approval = mount(KitHarnessControls, {
+      props: { state: { state: 'WAITING_FOR_APPROVAL', cancellationRequested: false }, processing: true, busy: false,
+        approvals: [{ id: 'approval', expires: 'later', request: { toolCall: { title, content: [content] },
+          permissions: [{ optionId: 'yes', name: 'Allow once', kind: 'allow_once' }] } }],
+      }, global: { stubs: { Button } },
+    })
+    expect(approval.get('article strong').text()).toBe(title)
+    expect(approval.get('article pre').text()).toBe(query)
+    expect(approval.get('article').text()).toContain('GraphQL operation · Rename')
+    expect(approval.find('script').exists()).toBe(false)
+    expect(approval.find('a').exists()).toBe(false)
+    await approval.get('article button').trigger('click')
+    expect(approval.emitted('decide')).toEqual([['approval', 'yes']])
+
+    const transcript = mount(KitHarnessTurn, {
+      props: { event: event({ tools: [{ title, toolCallId: 'call', status: 'failed', content: [content] }] }) },
+      global: { components: { KitHarnessContent } },
+    })
+    expect(transcript.get('details pre').text()).toBe(query)
+    expect(transcript.get('summary').text()).toContain('failed')
+  })
+
+  it('labels a GraphQL schema search with the term the harness requested', () => {
+    const content = { type: 'resource', resource: { mimeType: 'application/json', uri: 'bosca://graphql/requests/search',
+      text: JSON.stringify({ query: 'metadata' }) } }
+    const wrapper = mount(KitHarnessContent, { props: { content } })
+    expect(wrapper.text()).toContain('GraphQL schema search')
+    expect(wrapper.get('pre').text()).toBe('metadata')
+  })
+
   it('renders bounded analytics rows with cache and truncation evidence and a saved query link', () => {
     const KitAnalyticsResult = { props: ['name', 'visualizationType', 'configuration', 'data'], template: '<div class="table" />' }
     const wrapper = mount(KitHarnessContent, { props: { content: { type: 'content', content: { type: 'resource', resource: resultResource() } } },

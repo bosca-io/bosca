@@ -19,6 +19,7 @@ internal class KitRuntimeTranscript(
 ) {
     private val text = StringBuilder()
     private val tools = linkedMapOf<String, JsonObject>()
+    private val mcpCalls = mutableSetOf<String>()
     private val content = mutableListOf<JsonElement>()
     private var plan = JsonArray(emptyList())
     private var revision = 0L
@@ -36,14 +37,20 @@ internal class KitRuntimeTranscript(
             is SessionUpdate.ToolCall, is SessionUpdate.ToolCallUpdate -> {
                 val value = json.encodeToJsonElement(SessionUpdate.serializer(), update).jsonObject
                 val id = value.getValue("toolCallId").jsonPrimitive.content
+                val previous = tools[id].orEmpty()
                 val fields = value.filter { (key, value) -> key in setOf("toolCallId", "title", "kind", "status", "content", "locations") && value != JsonNull }.toMutableMap()
-                CodexAcpToolContent.extract(value["rawInput"], value["rawOutput"])?.let { blocks ->
-                    val native = (fields["content"] as? JsonArray).orEmpty()
-                    fields["content"] = JsonArray((native + blocks.map {
-                        json.encodeToJsonElement(ToolCallContent.serializer(), it)
-                    }).distinct())
+                if (CodexAcpToolContent.isMcpCall(value["rawInput"])) mcpCalls.add(id)
+                if (id in mcpCalls) {
+                    val blocks = CodexAcpToolContent.extract(value["rawOutput"])
+                    if (blocks != null || fields["content"] is JsonArray) {
+                        val native = (fields["content"] as? JsonArray).orEmpty()
+                        val earlier = (previous["content"] as? JsonArray).orEmpty()
+                        fields["content"] = JsonArray((earlier + native + blocks.orEmpty().map {
+                            json.encodeToJsonElement(ToolCallContent.serializer(), it)
+                        }).distinct())
+                    }
                 }
-                tools[id] = JsonObject(tools[id].orEmpty() + fields)
+                tools[id] = JsonObject(previous + fields)
             }
             is SessionUpdate.PlanUpdate -> plan = json.encodeToJsonElement(SessionUpdate.serializer(), update).jsonObject.getValue("entries").jsonArray
             else -> return
