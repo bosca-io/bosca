@@ -351,9 +351,6 @@ class KitRuntimeDriver(
                     else "Harness settings changed. A new session will use permitted conversation history."
                 } else previous?.notice,
                 requested = resolved.requested ?: previous?.requested?.takeIf { current.needsContext && previous.notice != null })
-            effective.notice?.takeIf { resolved.notice != null || changed }?.let {
-                sessions.recordResponse(current.sessionId, KitResponse.Text(it))
-            }
             change(current) {
                 copy(configuration = json.encodeToJsonElement(KitHarnessConfiguration.serializer(), resolved.configuration),
                     resolvedSettings = json.encodeToJsonElement(KitHarnessResolution.serializer(), effective),

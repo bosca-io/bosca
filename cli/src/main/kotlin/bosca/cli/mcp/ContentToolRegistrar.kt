@@ -389,6 +389,7 @@ object ContentToolRegistrar {
             Tool(
                 name = "content_metadata",
                 description = "Manage content metadata items (documents, guides, data, media). " +
+                    "Use 'get' with an item ID or slug to retrieve its metadata, including its slug. " +
                     "Use 'create' to save inline documentContent in one request. The title defaults to name and the content type to bosca/v-document. Creation does not mark content ready or publish it. " +
                     "Use 'set_content' to set the body. For spec/requirement/document-like artifacts (anything that should render as a structured doc), the canonical path is `documentContent` — the typed Bosca Document model wrapped as `{ document: { type: 'doc', content: [...] } }`, routed through setMetadataDocument(DocumentInput) so it deserializes against the typed schema. `markdownContent` is also supported as a convenience (server-side converts markdown → typed Document via MarkdownConverter). `textContent`, `jsonContent`, and `filePath` are reserved for non-document metadata (raw text blobs, opaque JSON, image/video/file uploads) and must not be used for document bodies — they bypass the Document model and won't render as a structured doc. " +
                     "Use 'get_document' or 'get_guide' to fetch rich content details.",
@@ -481,12 +482,14 @@ object ContentToolRegistrar {
                     }))
                 }
                 "get" -> {
-                    val byId = args.optStr("id")?.let { api.metadata.get(Uuid.parse(it)) }
-                    val detail = if (byId != null) {
-                        metadataDetailJson(byId.id.toString(), byId.name, byId.content?.type ?: "", byId.languageTag, byId.version, byId.attributes, byId.labels, byId.public, byId.publicContent, byId.publicSupplementary, byId.metadataWorkflow.state, byId.created.toString(), byId.modified.toString())
+                    val id = args.optStr("id")
+                    val detail = if (id != null) {
+                        val byId = api.metadata.get(Uuid.parse(id)) ?: error("Metadata not found or inaccessible")
+                        metadataDetailJson(byId.id.toString(), byId.name, byId.slug, byId.content?.type ?: "", byId.languageTag, byId.version, byId.attributes, byId.labels, byId.public, byId.publicContent, byId.publicSupplementary, byId.metadataWorkflow.state, byId.created.toString(), byId.modified.toString())
                     } else {
-                        val bySlug = args.optStr("slug")?.let { api.metadata.getBySlug(it) } ?: error("Provide id or slug")
-                        metadataDetailJson(bySlug.id.toString(), bySlug.name, bySlug.content?.type ?: "", bySlug.languageTag, bySlug.version, bySlug.attributes, bySlug.labels, bySlug.public, bySlug.publicContent, bySlug.publicSupplementary, bySlug.metadataWorkflow.state, bySlug.created.toString(), bySlug.modified.toString())
+                        val slug = args.optStr("slug") ?: error("Provide id or slug")
+                        val bySlug = api.metadata.getBySlug(slug) ?: error("Metadata not found or inaccessible")
+                        metadataDetailJson(bySlug.id.toString(), bySlug.name, bySlug.slug, bySlug.content?.type ?: "", bySlug.languageTag, bySlug.version, bySlug.attributes, bySlug.labels, bySlug.public, bySlug.publicContent, bySlug.publicSupplementary, bySlug.metadataWorkflow.state, bySlug.created.toString(), bySlug.modified.toString())
                     }
                     json.encodeToString(JsonElement.serializer(), detail)
                 }
@@ -1124,11 +1127,11 @@ object ContentToolRegistrar {
     }
 
     private fun metadataDetailJson(
-        id: String, name: String, contentType: String, languageTag: String, version: Int,
+        id: String, name: String, slug: String?, contentType: String, languageTag: String, version: Int,
         attributes: JsonElement?, labels: List<String>, public: Boolean, publicContent: Boolean,
         publicSupplementary: Boolean, workflowState: String, created: String, modified: String,
     ) = buildJsonObject {
-        put("id", id); put("name", name)
+        put("id", id); put("name", name); put("slug", slug)
         put("contentType", contentType); put("languageTag", languageTag)
         put("version", version)
         put("attributes", attributes ?: JsonNull)

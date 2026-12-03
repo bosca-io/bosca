@@ -31,14 +31,6 @@ fragment Metadata on Metadata {
     attributes
     systemAttributes
     traitIds
-    source {
-        id
-        identifier
-        url
-        source {
-            configuration
-        }
-    }
     metadataWorkflow: workflow {
         ...MetadataWorkflow
     }

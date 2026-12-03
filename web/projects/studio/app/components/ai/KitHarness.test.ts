@@ -198,11 +198,16 @@ describe('Harness conversation', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('unavailable')
   })
   it('shows a managed summary and offers only authorized profile choices', async () => {
-    const settings = { policyVersion: 'version', effectiveProfile: 'managed', source: 'SYSTEM', canOverride: false, choices: [] as string[] }
+    const settings = { policyVersion: 'version', effectiveProfile: 'managed', source: 'SYSTEM', canOverride: false,
+      choices: [] as string[], notice: 'Harness settings changed.' }
     const Select = { props: ['options', 'modelValue'], emits: ['update:modelValue'],
       template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="option in options" :value="option.value">{{ option.label }}</option></select>' }
     const wrapper = mount(KitHarnessSettings, { props: { settings }, global: { stubs: { Select } } })
+    expect(wrapper.text()).not.toContain('Harness: managed')
+    expect(wrapper.text()).not.toContain('Harness settings changed.')
+    await wrapper.setProps({ showDetails: true })
     expect(wrapper.text()).toContain('Harness: managed')
+    expect(wrapper.get('[role="status"]').text()).toContain('Harness settings changed.')
     expect(wrapper.find('select').exists()).toBe(false)
     await wrapper.setProps({ settings: { ...settings, canOverride: true, choices: ['managed', 'advanced'] } })
     expect(wrapper.findAll('option').map(option => option.text())).toEqual(['Managed defaults', 'managed', 'advanced'])
@@ -243,7 +248,7 @@ describe('Harness conversation', () => {
       choices: ['managed'], mcpServers: ['required', 'optional'],
       mcpOptions: [{ key: 'required', name: 'Company documents', required: true }, { key: 'optional', name: 'Calendar', required: false }],
       mcpNotices: ['MCP calendar is unavailable. Review its credentials.'] }
-    const wrapper = mount(KitHarnessSettings, { props: { settings }, global: { stubs: { Select: true } } })
+    const wrapper = mount(KitHarnessSettings, { props: { settings, showDetails: true }, global: { stubs: { Select: true } } })
     const inputs = wrapper.findAll('input[type="checkbox"]')
     expect(inputs[0]!.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('Company documents (required)')
@@ -261,13 +266,14 @@ describe('Harness conversation', () => {
       reasoningOptions: [{ value: 'medium', name: 'Medium' }] }
     const wrapper = mount(KitHarnessSettings, { props: { settings }, global: { stubs: { Select: true } } })
     const selectors = wrapper.findAllComponents({ name: 'Select' })
-    expect(selectors).toHaveLength(3)
-    selectors[1]!.vm.$emit('update:model-value', 'large')
+    expect(selectors).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('Model: small')
+    selectors[0]!.vm.$emit('update:model-value', 'large')
     expect(wrapper.emitted('model')).toEqual([['large', null]])
     await wrapper.setProps({ settings: { ...settings, requestedModel: 'large' } })
-    expect(wrapper.text()).toContain('applies to the next turn')
-    expect(wrapper.findAllComponents({ name: 'Select' })[2]!.attributes('disabled')).toBe('true')
-    await wrapper.setProps({ settings: { ...settings, canOverride: false } })
+    expect(wrapper.text()).toContain('after the next turn')
+    expect(wrapper.findAllComponents({ name: 'Select' })[1]!.attributes('disabled')).toBe('true')
+    await wrapper.setProps({ settings: { ...settings, canOverride: false }, showDetails: true })
     expect(wrapper.findAllComponents({ name: 'Select' })).toHaveLength(0)
     expect(wrapper.text()).toContain('Model: small')
     expect(wrapper.text()).toContain('Reasoning: medium')
