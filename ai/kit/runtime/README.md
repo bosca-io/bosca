@@ -66,7 +66,9 @@ receipt is presented as a completed turn. Limits are deployment profile settings
 
 Studio receives coalesced text, plan, tool and resource updates through the existing chat subscription. Each turn updates one display message, with generation, ownership epoch and revision ordering to handle reconnects. Completed text also enters canonical conversation history. Tool arguments and private reasoning are not streaming display fields. The supervisor redacts credential values from delivery and receipts before persistence.
 
-Native permission requests appear in Studio with the harness's offered options. Decisions are bound to the requesting principal, turn, generation, policy revision and operation digest. Bosca checks the policy revision, current group membership and any custom-setting permission both when accepting a decision and before delivering it to the harness. A replaced operation, expired request, changed authority or completed turn cannot reuse a decision. A disconnected Runner reconciles the same durable request; a stored decision remains in the audit record but is delivered as cancelled if its policy or authority changed.
+Native permission requests appear in Studio with the operation and the harness's offered options. The Codex image preserves the native MCP approval description even when the adapter has sent no tool update yet. The supervisor retains the tool identity and supported operation previews in the approval receipt. Studio offers refusal or cancellation when the request lacks an identifiable operation.
+
+Decisions are bound to the requesting principal, turn, generation, policy revision and operation digest. Bosca checks the policy revision, current group membership and any custom-setting permission both when accepting a decision and before delivering it to the harness. A replaced operation, expired request, changed authority or completed turn cannot reuse a decision. A disconnected Runner reconciles the same durable request; a stored decision remains in the audit record but is delivered as cancelled if its policy or authority changed.
 
 Stop cancels work already accepted for the conversation and sends native `session/cancel` for the active turn. Permission waits are settled as cancelled. Messages accepted after Stop remain queued. Bosca waits for a terminal response; after `cancellationSeconds` without confirmation it removes the runtime and records an interrupted outcome. Cancellation does not undo completed operations or replay an uncertain turn. A later message restores the last committed archive and supplies canonical context.
 
@@ -832,7 +834,10 @@ native stdin to verify that backpressure cannot prevent deadline shutdown.
 
 Installed adapter negotiation can be checked without opening a provider session.
 In a temporary installation, copy the selected package/lock/compatibility files,
-run `npm ci --omit=dev --no-audit --no-fund`, then run from the workspace root:
+run `npm ci --omit=dev --no-audit --no-fund`, and apply
+`codex-acp-mcp-approval.patch` to `node_modules/@agentclientprotocol/codex-acp`
+for the Codex installation, as the image build does. Then run from the workspace
+root:
 
 ```sh
 node ai/kit/runtime/tests/check_adapter.mjs /absolute/path/to/installation
