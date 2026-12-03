@@ -4,11 +4,48 @@ export interface HarnessState {
   failure?: string | null
 }
 
+export type HarnessFormValue = string | number | boolean | string[]
+export type HarnessFormAnswers = Record<string, HarnessFormValue>
+
+export interface HarnessFormOption {
+  const: string
+  title: string
+  description?: string
+}
+
+export interface HarnessFormField {
+  type: 'string' | 'integer' | 'number' | 'boolean' | 'array'
+  title?: string
+  description?: string
+  format?: 'email' | 'uri' | 'date' | 'date-time'
+  default?: HarnessFormValue
+  enum?: string[]
+  oneOf?: HarnessFormOption[]
+  items?: { enum?: string[]; anyOf?: HarnessFormOption[] }
+  minLength?: number
+  maxLength?: number
+  minimum?: number
+  maximum?: number
+  minItems?: number
+  maxItems?: number
+}
+
+export interface HarnessForm {
+  message: string
+  requestedSchema: {
+    title?: string
+    description?: string
+    properties: Record<string, HarnessFormField>
+    required?: string[]
+  }
+}
+
 export interface HarnessApproval {
   id: string
   expires: string
   request: {
-    toolCall: {
+    form?: HarnessForm
+    toolCall?: {
       title?: string
       kind?: string
       rawInput?: unknown

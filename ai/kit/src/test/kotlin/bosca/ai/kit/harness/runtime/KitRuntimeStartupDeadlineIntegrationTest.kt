@@ -16,7 +16,7 @@ import kotlin.test.*
 class KitRuntimeStartupDeadlineIntegrationTest {
     @Test fun `ACP closure at the hard startup deadline cleans up without sending queued work`(): Unit = runBlocking {
         withStartingRuntime(4) { f, driver, queued, deadline ->
-            coEvery { KitAcpConnection.connect(any(), any(), any(), any()) } coAnswers {
+            coEvery { KitAcpConnection.connect(any(), any(), any(), any(), any()) } coAnswers {
                 // A transport callback can win the race with the runner's timeout cancellation.
                 withContext(NonCancellable) {
                     delay((deadline.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0) + 50)
@@ -24,7 +24,7 @@ class KitRuntimeStartupDeadlineIntegrationTest {
                 }
             }
             f.request { driver.reconcile(f.sessionId) }
-            coVerify(exactly = 1) { KitAcpConnection.connect(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { KitAcpConnection.connect(any(), any(), any(), any(), any()) }
             f.request {
                 val failed = assertNotNull(f.runtimes.get(f.sessionId))
                 assertEquals(KitRuntimeSessionState.FAILED, failed.state)
@@ -44,7 +44,7 @@ class KitRuntimeStartupDeadlineIntegrationTest {
     @Test fun `ACP failure before the startup deadline still propagates`(): Unit = runBlocking {
         withStartingRuntime(30) { f, driver, queued, _ ->
             val failure = AcpConnectionException(EOFException("Unexpected closure"))
-            coEvery { KitAcpConnection.connect(any(), any(), any(), any()) } throws failure
+            coEvery { KitAcpConnection.connect(any(), any(), any(), any(), any()) } throws failure
             val thrown = assertFailsWith<AcpConnectionException> { f.request { driver.reconcile(f.sessionId) } }
             assertEquals(failure.message, thrown.message)
             assertTrue(generateSequence<Throwable>(thrown) { it.cause }.any { it is EOFException && it.message == "Unexpected closure" })
@@ -61,7 +61,7 @@ class KitRuntimeStartupDeadlineIntegrationTest {
     @Test fun `parent cancellation is preserved when ACP closes after the startup deadline`(): Unit = runBlocking {
         withStartingRuntime(4) { f, driver, _, deadline ->
             val connecting = CompletableDeferred<Unit>()
-            coEvery { KitAcpConnection.connect(any(), any(), any(), any()) } coAnswers {
+            coEvery { KitAcpConnection.connect(any(), any(), any(), any(), any()) } coAnswers {
                 connecting.complete(Unit)
                 withContext(NonCancellable) {
                     delay((deadline.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0) + 50)

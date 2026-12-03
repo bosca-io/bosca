@@ -394,6 +394,42 @@ describe('Harness conversation', () => {
     expect(wrapper.get('a').text()).toBe('Bird')
   })
 
+  it('opens Kit’s question with the proposed change and submits typed choices', async () => {
+    const wrapper = mount(KitHarnessControls, {
+      props: { approvals: [{ id: 'question', expires: 'later', request: {
+        form: {
+          message: 'Add the five proposed Bible references to Hello Wisdom?',
+          requestedSchema: { required: ['choice'], properties: {
+            choice: { type: 'string', title: 'Proposed edit', oneOf: [
+              { const: 'confirm', title: 'Confirm', description: 'Save the five references' },
+              { const: 'cancel', title: 'Cancel' },
+            ] },
+            publish: { type: 'boolean', title: 'Publish', default: false },
+            count: { type: 'integer', title: 'Reference count', default: 5 },
+          } },
+        },
+        permissions: [
+          { optionId: 'accept', name: 'Submit', kind: 'allow_once' },
+          { optionId: 'decline', name: 'Decline', kind: 'reject_once' },
+          { optionId: 'cancel', name: 'Cancel', kind: 'reject_once' },
+        ],
+      } }], processing: true, busy: false },
+      global: { stubs: { Button } },
+    })
+    await wrapper.vm.$nextTick()
+    const dialog = wrapper.get('dialog')
+    expect(dialog.element.open).toBe(true)
+    expect(dialog.text()).toContain('Add the five proposed Bible references to Hello Wisdom?')
+    expect(dialog.text()).toContain('Save the five references')
+    expect(wrapper.get('[aria-haspopup="dialog"]').text()).toBe('Review question')
+    await dialog.get('select').setValue('confirm')
+    await dialog.get('form').trigger('submit')
+    expect(wrapper.emitted('decide')).toEqual([['question', 'accept', { choice: 'confirm', publish: false, count: 5 }]])
+    await dialog.findAll('button').find(button => button.text() === 'Decline')!.trigger('click')
+    expect(wrapper.emitted('decide')?.[1]).toEqual(['question', 'decline', undefined])
+    wrapper.unmount()
+  })
+
   it('offers the native permission options and disables decisions while stopping', async () => {
     const composer = document.createElement('div')
     vi.spyOn(composer, 'getBoundingClientRect').mockReturnValue(new DOMRect(120, 560, 620, 140))

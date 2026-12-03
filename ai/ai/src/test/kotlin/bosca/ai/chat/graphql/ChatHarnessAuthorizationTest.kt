@@ -28,7 +28,7 @@ class ChatHarnessAuthorizationTest {
         assertFailsWith<SecurityException> { controller.decideHarnessPermission(intruder, id, approval, "allow") }
         assertFailsWith<SecurityException> { controller.setHarnessSettings(intruder, id, null) }
         coVerify(exactly = 0) { harness.cancel(any()) }
-        coVerify(exactly = 0) { harness.decide(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { harness.decide(any(), any(), any(), any(), any()) }
         val authentication = mockk<AuthenticationContext> { every { principal()?.id } returns owner }
         assertTrue(controller.cancel(authentication, id))
         assertTrue(controller.decideHarnessPermission(authentication, id, approval, "deny"))

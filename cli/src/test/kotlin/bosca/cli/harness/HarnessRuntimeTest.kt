@@ -520,6 +520,39 @@ class HarnessRuntimeTest {
         assertEquals(0, runtime.status().pendingPermissions)
     }
 
+    @Test fun `elicitation stays in the journal and can be answered after detaching`() = runBlocking {
+        val turn = Uuid.random().toString()
+        lateinit var question: JsonObject
+        socket { socket, messages ->
+            send(socket, "initialize", Json.parseToJsonElement("""{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}}}""").jsonObject)
+            response(messages)
+            send(socket, "session/new", buildJsonObject {})
+            response(messages)
+            send(socket, "session/prompt", prompt(turn, "form"))
+            question = messages.receive()
+        }
+        assertEquals("elicitation/create", question.string("method"))
+        val meta = question.getValue("params").jsonObject.getValue("_meta").jsonObject
+        assertNotNull(meta.string("boscaRuntimeRequestId"))
+        assertNotNull(meta.string("boscaOperationDigest"))
+        assertEquals(question, assertNotNull(runtime.turn(turn)).messages.single())
+        val answer = """{"action":"accept","content":{"choice":"confirm"}}"""
+        call("/v1/permission", """{"jsonrpc":"2.0","id":"form-1","result":$answer}""").use { assertEquals(200, it.code) }
+        withTimeout(5000) { while (runtime.turn(turn)?.complete != true) delay(10) }
+        assertEquals(answer, runtime.roots.getValue("harness").resolve("form-response.json").readText())
+        assertEquals(0, runtime.status().pendingPermissions)
+
+        socket { socket, messages ->
+            val cancelled = Uuid.random().toString()
+            send(socket, "session/prompt", prompt(cancelled, "form"))
+            assertEquals("elicitation/create", messages.receive().string("method"))
+            call("/v1/cancel", """{"turnId":"$cancelled"}""").use { assertEquals(200, it.code) }
+            assertEquals("cancelled", response(messages).last().getValue("result").jsonObject.string("stopReason"))
+            assertEquals("""{"action":"cancel"}""", runtime.roots.getValue("harness").resolve("form-response.json").readText())
+            assertEquals(0, runtime.status().pendingPermissions)
+        }
+    }
+
     @Test fun `finished turn with unfinished tool updates leaves the warm session usable`() = runBlocking {
         socket { socket, messages ->
             send(socket, "session/new", buildJsonObject {}); response(messages)

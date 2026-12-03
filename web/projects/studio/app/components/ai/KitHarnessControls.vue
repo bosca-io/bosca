@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import KitHarnessContent from './KitHarnessContent.vue'
 import { decodeChatEvent, harnessStateLabel, safeHarnessLink } from '~/utils/kitHarness'
-import type { HarnessApproval, HarnessState } from '~/utils/kitHarness'
+import type { HarnessApproval, HarnessFormAnswers, HarnessState } from '~/utils/kitHarness'
+import KitHarnessForm from './KitHarnessForm.vue'
 const props = defineProps<{ state?: HarnessState | null; approvals: HarnessApproval[]; processing: boolean; busy: boolean; composer?: HTMLElement | null }>()
-defineEmits<{ activate: []; decide: [id: string, optionId: string] }>()
+defineEmits<{ activate: []; decide: [id: string, optionId: string, answers?: HarnessFormAnswers] }>()
 defineSlots<{ default: (props: { canStop: boolean }) => unknown }>()
 
 const approval = computed(() => props.approvals[0])
+const form = computed(() => approval.value?.request.form)
 const approvalActions = new Map([
   ['execute', 'run a command'],
   ['read', 'read files'],
@@ -109,7 +111,7 @@ watch(() => props.composer, (composer, _, onCleanup) => {
           v-if="approval"
           size="sm"
           aria-haspopup="dialog"
-          @click="reviewPermission">Review permission</Button>
+          @click="reviewPermission">{{ form ? 'Review question' : 'Review permission' }}</Button>
         <Button
           v-if="!processing && (phase === 'STOPPED' || phase === 'FAILED')"
           size="sm"
@@ -124,7 +126,20 @@ watch(() => props.composer, (composer, _, onCleanup) => {
       class="harness-approval"
       :style="dialogPosition"
       aria-labelledby="kit-permission-title">
-      <template v-if="approval && approvalDetails">
+      <template v-if="approval && form">
+        <header class="harness-approval-header">
+          <h2 id="kit-permission-title" tabindex="-1" autofocus>Kit needs your input</h2>
+          <Button size="sm" @click="permissionDialog?.close()">Close</Button>
+        </header>
+        <KitHarnessForm
+          :key="approval.id"
+          :form="form"
+          :options="approvalOptions"
+          :busy="busy || Boolean(state?.cancellationRequested)"
+          @decide="(option, answers) => approval && $emit('decide', approval.id, option, answers)"
+        />
+      </template>
+      <template v-else-if="approval && approvalDetails">
         <header class="harness-approval-header">
           <h2 id="kit-permission-title" tabindex="-1" autofocus>
             {{ approvalDetails.missingDetails ? 'Kit requested permission' : 'Allow Kit to ' + approvalDetails.action + '?' }}
@@ -168,7 +183,8 @@ watch(() => props.composer, (composer, _, onCleanup) => {
 .harness-spinner { width: 14px; height: 14px; flex: 0 0 14px; box-sizing: border-box; border: 2px solid var(--line); border-top-color: currentColor; border-radius: 50%; animation: harness-spin 0.8s linear infinite; }
 @keyframes harness-spin { to { transform: rotate(360deg); } }
 .harness-failure { margin: 0; font-size: 13px; color: var(--fg-2); }
-.harness-approval { position: fixed; inset: auto 16px 16px; box-sizing: border-box; width: min(800px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: 0 auto; overflow: auto; border: 1px solid var(--line); background: var(--bg-1); color: var(--fg-0); border-radius: var(--r-md); padding: 16px; font-size: 13px; }
+.harness-approval { position: fixed; inset: auto 16px 16px; box-sizing: border-box; width: min(800px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: 0 auto; overflow: auto; border: 1px solid var(--line); background: #10131c; color: var(--fg-0); border-radius: var(--r-md); padding: 16px; font-size: 13px; }
+:global([data-theme="light"]) .harness-approval { background: #fff; }
 .harness-approval[open] { animation: harness-approval-rise 180ms ease-out; }
 @keyframes harness-approval-rise { from { transform: translateY(20px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .harness-spinner, .harness-approval[open] { animation: none; } }

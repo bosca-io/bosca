@@ -48,7 +48,7 @@ internal class HarnessRuntime(
     private var socket: WebSocketSession? = null
     private var nextId = 0L
     private val requests = mutableMapOf<JsonElement, HarnessRuntimeRequest>()
-    private val callbacks = mutableSetOf<JsonElement>()
+    private val callbacks = mutableMapOf<JsonElement, String>()
     private val tools = mutableMapOf<String, JsonObject>()
     private val turns = mutableMapOf<String, Boolean>()
     private val cancelledTurns = mutableSetOf<String>()
@@ -187,7 +187,7 @@ internal class HarnessRuntime(
             val remote = JsonPrimitive(++nextId)
             requests[remote] = HarnessRuntimeRequest(id, method, turn, params, owner, observer)
             forwarded = JsonObject(message + ("id" to remote))
-        } else if (id != null && !callbacks.remove(id)) return@withLock
+        } else if (id != null && callbacks.remove(id) == null) return@withLock
         // ACP sessions share this runtime's owned workspace, including relocated container state.
         if (method in SESSION_METHODS) forwarded = JsonObject(forwarded + ("params" to JsonObject(params + mapOf(
             "cwd" to JsonPrimitive(roots.getValue("workspace").toAbsolutePath().normalize().toString()),
@@ -202,9 +202,33 @@ internal class HarnessRuntime(
                     val line = runInterruptible { readMessage(input) } ?: break
                     mutex.withLock {
                         var message = Json.parseToJsonElement(line).jsonObject
-                        if (message.string("method") == "session/request_permission") {
+                        val method = message.string("method")
+                        val callbackId = message["id"]
+                        if (method == ELICITATION && callbackId != null) {
+                            val params = message["params"] as? JsonObject
+                            if (params?.get("mode") != JsonPrimitive("form")) {
+                                write(buildJsonObject {
+                                    put("jsonrpc", "2.0")
+                                    put("id", callbackId)
+                                    putJsonObject("error") {
+                                        put("code", -32602)
+                                        put("message", "This runtime supports session-scoped form elicitation")
+                                    }
+                                })
+                                return@withLock
+                            }
+                            if (activeTurn == null || activeTurn in cancelledTurns ||
+                                nativeSession == null || params.string("sessionId") != nativeSession || "requestId" in params) {
+                                write(cancelApproval(callbackId, method))
+                                return@withLock
+                            }
+                        }
+                        if (method in APPROVAL_METHODS && callbackId != null) {
                             val params = message.getValue("params").jsonObject
-                            val operation = buildJsonObject { put("toolCall", params["toolCall"] ?: JsonNull); put("options", params["options"] ?: JsonNull) }
+                            val operation = if (method == ELICITATION) params else buildJsonObject {
+                                put("toolCall", params["toolCall"] ?: JsonNull)
+                                put("options", params["options"] ?: JsonNull)
+                            }
                             val digest = MessageDigest.getInstance("SHA-256").digest(operation.toString().toByteArray()).toHexString()
                             val toolCall = params["toolCall"] as? JsonObject
                             if (toolCall != null) {
@@ -212,6 +236,7 @@ internal class HarnessRuntime(
                                 message = withParam(message, "toolCall", describeApproval(toolCall, isMcpApproval))
                             }
                             message = withMeta(message, "boscaOperationDigest", digest)
+                            message = withMeta(message, "boscaRuntimeRequestId", callbackId.toString())
                         }
                         message = redact(message).jsonObject
                         val id = message["id"]
@@ -235,13 +260,11 @@ internal class HarnessRuntime(
                                 activeTurn = null
                                 // Ending a prompt retires its tool updates, even if individual completion updates are missing.
                                 tools.clear()
+                                callbacks.entries.removeAll { it.value == ELICITATION }
                                 if (message["result"]?.jsonObject?.string("stopReason") == "cancelled") callbacks.clear()
                             }
                         } else {
-                            if (id != null) {
-                                callbacks += id
-                                if (message.string("method") == "session/request_permission") message = withMeta(message, "boscaRuntimeRequestId", id.toString())
-                            }
+                            if (id != null && method != null) callbacks[id] = method
                             val update = message["params"]?.jsonObject?.get("update")?.jsonObject
                             when (update?.string("sessionUpdate")) {
                                 "config_option_update" -> updateOptions(update["configOptions"])
@@ -255,8 +278,9 @@ internal class HarnessRuntime(
                                 }
                             }
                             activeTurn?.let { journal(it, message) }
-                            if (id != null && activeTurn in cancelledTurns && message.string("method") == "session/request_permission") {
-                                write(cancelPermission(id)); callbacks.remove(id)
+                            if (id != null && activeTurn in cancelledTurns && method == PERMISSION) {
+                                write(cancelApproval(id, method))
+                                callbacks.remove(id)
                                 return@withLock
                             }
                         }
@@ -395,8 +419,11 @@ internal class HarnessRuntime(
     suspend fun cancel(turn: String?, owner: Long) = mutex.withLock {
         check(owner == epoch) { "Stale runtime owner" }
         if (turn == null || turn != activeTurn || !cancelledTurns.add(turn)) return@withLock
-        val pending = control.resolve("$turn.jsonl").readLines().map { Json.parseToJsonElement(it).jsonObject }.filter { it.string("method") == "session/request_permission" }
-        pending.forEach { message -> message["id"]?.let { if (callbacks.remove(it)) write(cancelPermission(it)) } }
+        val pending = callbacks.filterValues { it in APPROVAL_METHODS }
+        for ((id, method) in pending) {
+            callbacks.remove(id)
+            write(cancelApproval(id, method))
+        }
         write(buildJsonObject { put("jsonrpc", "2.0"); put("method", "session/cancel"); putJsonObject("params") { put("sessionId", nativeSession) } })
     }
 
@@ -441,7 +468,17 @@ internal class HarnessRuntime(
 
     companion object {
         private val SESSION_METHODS = setOf("session/new", "session/load", "session/resume")
-        private fun cancelPermission(id: JsonElement) = buildJsonObject { put("jsonrpc", "2.0"); put("id", id); putJsonObject("result") { putJsonObject("outcome") { put("outcome", "cancelled") } } }
+        private const val PERMISSION = "session/request_permission"
+        private const val ELICITATION = "elicitation/create"
+        private val APPROVAL_METHODS = setOf(PERMISSION, ELICITATION)
+        private fun cancelApproval(id: JsonElement, method: String) = buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            putJsonObject("result") {
+                if (method == ELICITATION) put("action", "cancel")
+                else putJsonObject("outcome") { put("outcome", "cancelled") }
+            }
+        }
         private fun withMeta(message: JsonObject, key: String, value: String): JsonObject {
             val params = message.getValue("params").jsonObject
             val meta = params["_meta"]?.jsonObject.orEmpty() + (key to JsonPrimitive(value))

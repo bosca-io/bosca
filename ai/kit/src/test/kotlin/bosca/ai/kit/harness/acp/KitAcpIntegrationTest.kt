@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -167,6 +168,31 @@ class KitAcpIntegrationTest {
                 httpClient().use { http ->
                     assertFailsWith<IllegalStateException> { connect(harness, http) }
                     assertEquals(0, harness.newSessions.get())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `ACP negotiates forms and returns the submitted values to the same native turn`(): Unit = runBlocking {
+        withTimeout(15_000) {
+            SyntheticAcpHarness().use { harness ->
+                harness.mode = "form"
+                httpClient().use { http ->
+                    val form = Json.parseToJsonElement("""{"action":"accept","content":{"choice":"Confirm"}}""")
+                    val transport = AcpWebSocketTransportFactory(http, harness.endpoint()) { "test-runtime-token" }
+                    KitAcpConnection.connect(this, transport, formElicitation = { request ->
+                        assertEquals("Add references?", request.getValue("message").jsonPrimitive.content)
+                        form.jsonObject
+                    }).use { connection ->
+                        val initialize = harness.requests.first().getValue("params").jsonObject
+                        assertEquals(JsonObject(emptyMap()), initialize.getValue("clientCapabilities").jsonObject
+                            .getValue("elicitation").jsonObject["form"])
+                        val session = connection.openSession(parameters, operations).session
+                        val outcome = runTurn(KitAcpTurn(connection, session, listOf(ContentBlock.Text("Add references")), JsonObject(emptyMap()), {}))
+                        assertEquals(StopReason.END_TURN, outcome.stopReason)
+                        assertEquals(form, harness.permissions.single()["result"])
+                    }
                 }
             }
         }
