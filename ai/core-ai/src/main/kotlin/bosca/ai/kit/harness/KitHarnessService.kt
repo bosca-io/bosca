@@ -4,6 +4,7 @@ import bosca.ai.chat.model.ChatMessageInput
 import bosca.security.service.AuthenticationContext
 import bosca.serialization.UUID
 import bosca.service.Service
+import kotlinx.serialization.json.JsonElement
 
 /** Durable lifecycle for harness-backed Kit conversations. */
 interface KitHarnessService : Service {
@@ -25,8 +26,8 @@ interface KitHarnessService : Service {
     suspend fun send(authentication: AuthenticationContext, sessionId: UUID, message: ChatMessageInput)
     /** Exposes pending approval payloads without extending the idle deadline. */
     suspend fun approvals(sessionId: UUID): List<KitRuntimeApproval>
-    /** Records one offered decision; decisions are activity and remain durable across Runner loss. */
-    suspend fun decide(authentication: AuthenticationContext, sessionId: UUID, approvalId: UUID, optionId: String)
+    /** Records an offered decision and any form answers, durably across Runner loss. */
+    suspend fun decide(authentication: AuthenticationContext, sessionId: UUID, approvalId: UUID, optionId: String, answers: JsonElement? = null)
     /** Reports conversation progress without credentials or infrastructure addresses. */
     suspend fun state(sessionId: UUID): KitHarnessStatus?
     /** Cancels accepted pending work; later messages remain queued and native cancellation is reconciled. */

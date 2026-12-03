@@ -827,6 +827,28 @@ class KitRuntimeLifecycleIntegrationTest {
                 drive()
                 withConnectionManager { assertEquals(KitRuntimeTurnStatus.COMPLETED, repository.turn(durableApproval.turnId)?.status) }
 
+                send("form")
+                val formRunner = launch { drive() }
+                val question = pendingApproval()
+                assertEquals("Add the five proposed Bible references to Hello Wisdom?",
+                    question.request.jsonObject.getValue("form").jsonObject.getValue("message").jsonPrimitive.content)
+                formRunner.cancelAndJoin()
+                val promptCount = Files.readString(root.resolve("harness/prompt-count"))
+                withConnectionManager {
+                    assertFailsWith<IllegalArgumentException> { service.decide(auth, sessionId, question.id, "accept") }
+                    assertFailsWith<IllegalArgumentException> {
+                        service.decide(auth, sessionId, question.id, "accept", buildJsonObject { put("choice", "unexpected") })
+                    }
+                    service.decide(auth, sessionId, question.id, "accept", buildJsonObject { put("choice", "confirm") })
+                }
+                assertFailsWith<bosca.sharedqueue.jobs.DelayException> { drive() }
+                withTimeout(10_000) {
+                    while (Files.readString(root.resolve("harness/$nativeState")) != "form") delay(10)
+                }
+                drive()
+                assertEquals(promptCount, Files.readString(root.resolve("harness/prompt-count")))
+                assertEquals("""{"action":"accept","content":{"choice":"confirm"}}""", Files.readString(root.resolve("harness/form-response.json")))
+
                 send("approval-sentinel"); drive()
                 send("permission")
                 val policyWait = async { drive() }

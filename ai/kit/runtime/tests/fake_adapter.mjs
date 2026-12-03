@@ -8,7 +8,7 @@ const home = process.env.TEST_HARNESS_HOME;
 const nativeState = process.env.TEST_HARNESS_STATE_PATH ?? 'sessions/test.json';
 writeFileSync(join(dirname(home), 'native-started'), 'started');
 writeFileSync(join(home, 'process-pid'), String(process.pid));
-let initialized = false, active = null, model = 'small', reasoning = 'medium';
+let initialized = false, forms = false, active = null, model = 'small', reasoning = 'medium';
 const sessions = new Set(), callbacks = new Map();
 const emit = message => process.stdout.write(JSON.stringify(message) + '\n');
 const save = (file, value) => writeFileSync(join(home, file), value);
@@ -48,6 +48,20 @@ async function prompt(request, current) {
       else for (let i = 0; i < 3; i++) emit({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'native-test', update: {
         sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(600) } } } });
       await delay(60000, null, { signal });
+    }
+    if (text === 'form') {
+      if (!forms) throw new Error('Client did not advertise form elicitation');
+      const response = new Promise(resolve => callbacks.set('form-1', resolve));
+      emit({ jsonrpc: '2.0', id: 'form-1', method: 'elicitation/create', params: {
+        mode: 'form', sessionId: 'native-test', message: 'Add the five proposed Bible references to Hello Wisdom?',
+        requestedSchema: { type: 'object',
+          properties: { choice: { type: 'string', oneOf: [{ const: 'confirm', title: 'Confirm' }, { const: 'cancel', title: 'Cancel' }] } },
+          required: ['choice'] },
+      } });
+      const result = await response;
+      save('form-response.json', JSON.stringify(result));
+      if (result.action === 'cancel') throw Object.assign(new Error('cancelled'), { name: 'AbortError' });
+      if (result.content?.choice !== 'confirm') { emit({ jsonrpc: '2.0', id: request.id, result: { stopReason: 'end_turn' } }); return; }
     }
     if (text === 'permission' || text === 'mcp-permission' || text === 'mcp-approval-before-start') {
       const mcp = text !== 'permission';
@@ -107,7 +121,7 @@ async function prompt(request, current) {
 for await (const line of createInterface({ input: process.stdin })) {
   const request = JSON.parse(line), method = request.method;
   let result = {};
-  if (!method) { callbacks.get(request.id)?.(request.result.outcome); callbacks.delete(request.id); continue; }
+  if (!method) { callbacks.get(request.id)?.(request.result?.outcome ?? request.result); callbacks.delete(request.id); continue; }
   if (method === '$/cancelRequest') {
     save('rpc-cancel-observed', 'cancelled');
     if (active?.id === request.params.requestId) active.abort.abort();
@@ -122,6 +136,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       process.stdin.resume();
     }
     if (initialized) throw new Error('Already initialized');
+    forms = !!request.params.clientCapabilities?.elicitation?.form;
     initialized = true; result = { protocolVersion: 1, agentCapabilities: { loadSession: true } };
     save('initialization-completed', '');
   } else if (method === 'session/new' || method === 'session/load') {

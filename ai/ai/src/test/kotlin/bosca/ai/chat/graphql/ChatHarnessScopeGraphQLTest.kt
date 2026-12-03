@@ -117,6 +117,14 @@ class ChatHarnessScopeGraphQLTest {
             coVerify(exactly = 1) { harness.setSettings(session.id, expected) }
             val foreign = ScopedAuthenticatedPrincipal(principal.copy(id = UUID.random()), emptyList(), listOf("ai:execute"), emptySet(), 44)
             assertTrue(execute("activateHarness(sessionId: \"${session.id}\")", foreign).errors.any { it.message.contains("Access denied") })
+            val approvalId = UUID.random()
+            val answer = """decideHarnessPermission(sessionId: "${session.id}", approvalId: "$approvalId", optionId: "accept", answers: { choice: "Confirm", publish: false })"""
+            assertTrue(execute(answer, restricted).errors.any { it.message.contains("ai:execute") })
+            assertTrue(execute(answer, foreign).errors.any { it.message.contains("Access denied") })
+            val submitted = execute(answer, allowed)
+            assertTrue(submitted.errors.isEmpty(), submitted.errors.toString())
+            coVerify(exactly = 1) { harness.decide(any(), session.id, approvalId, "accept",
+                Json.parseToJsonElement("""{"choice":"Confirm","publish":false}""")) }
             val source = KitContextSelection(KitContextSourceKind.GIT_FILE, UUID.random(), "main", "docs/plan.md")
             val add = "addHarnessSource(sessionId: \"${session.id}\", source: {kind: GIT_FILE, id: \"${source.id}\", ref: \"main\", path: \"docs/plan.md\"})"
             assertTrue(execute(add, allowed).errors.isEmpty())

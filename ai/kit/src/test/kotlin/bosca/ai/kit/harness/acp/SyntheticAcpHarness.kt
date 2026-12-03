@@ -124,6 +124,7 @@ class SyntheticAcpHarness(
                                 promptStarted.complete(Unit)
                                 chunk("before ")
                                 when (mode) {
+                                    "form" -> send(Frame.Text("""{"jsonrpc":"2.0","id":"question","method":"elicitation/create","params":{"sessionId":"$session","mode":"form","message":"Add references?","requestedSchema":{"type":"object","properties":{"choice":{"type":"string","enum":["Confirm","Cancel"]}},"required":["choice"]},"_meta":{"boscaRuntimeRequestId":"question","boscaOperationDigest":"original"}}}"""))
                                     "permission" -> send(Frame.Text("""{"jsonrpc":"2.0","id":"approval-1","method":"session/request_permission","params":{"sessionId":"$session","toolCall":{"toolCallId":"tool-1","title":"Read document","rawInput":{"id":"document-1"}},"options":[{"optionId":"allow","name":"Allow once","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}"""))
                                     "host" -> send(Frame.Text("""{"jsonrpc":"2.0","id":"host-1","method":"$hostMethod","params":{"sessionId":"$session"}}"""))
                                     "disconnect" -> { close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, "fixture disconnect")); break }

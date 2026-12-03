@@ -40,6 +40,12 @@ Changing a model can keep the warm native session. A profile or model-policy cha
 
 The displayed model list does not establish provider entitlement, remaining account budget, or a supported service tier. Provider account limits still apply.
 
+## Answer a question from Kit
+
+When the harness asks a structured question, Studio opens a dialog above the message box. Read the question and proposed change, then review and submit your answers or choose **Decline** or **Cancel**. If you close the dialog to read the conversation, use **Review question** to reopen it.
+
+For example, ask Kit to propose changes to a document and wait for confirmation. A harness can ask you to choose **Confirm** before applying the proposed changes. Your response goes back to the current turn, and Kit still needs your Bosca permissions to save the edit.
+
 ## Session controls
 
 | Control/state | Meaning |

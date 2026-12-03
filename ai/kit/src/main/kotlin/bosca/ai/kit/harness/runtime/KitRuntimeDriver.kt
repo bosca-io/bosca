@@ -283,7 +283,7 @@ class KitRuntimeDriver(
                 } else {
                     persistTranscript(session, transcript(session, turn, receipt).snapshot(force = true))
                     session = applyCancellation(session, turn, config, token)
-                    if (session.cancelRequestedAt == null) reconcilePermissions(session, turn, receipt, token)
+                    if (session.cancelRequestedAt == null) reconcileApprovals(session, turn, receipt, token)
                     throw DelayException(if (session.cancelRequestedAt == null) 5.seconds else 1.seconds)
                 }
                 return
@@ -634,7 +634,11 @@ class KitRuntimeDriver(
                         agentConfig = AIAgentConfig(prompt = prompt("kit-acp") {},
                             model = LLModel(OpenAILLMProvider, "remote-harness", listOf(LLMCapability.Completion)), maxAgentIterations = 3),
                         strategy = kitAcpStrategy()).createAgentAndRun(KitAcpTurn(connection, selection.session,
-                            resolvedContext.content(connection.agentInfo.capabilities.promptCapabilities.embeddedContext) + message.parts.map { ContentBlock.Text(it.text) }, buildJsonObject {
+                            resolvedContext.content(connection.agentInfo.capabilities.promptCapabilities.embeddedContext) +
+                                ContentBlock.Text("When confirmation is required for a proposed change, use structured user input if available. " +
+                                    "Describe the exact change and offer Confirm and Cancel. Wait for an explicit Confirm before making the change. " +
+                                    "If structured input is unavailable, ask in chat and end the turn.") +
+                                message.parts.map { ContentBlock.Text(it.text) }, buildJsonObject {
                                 put("turnId", turn.id.toString()); put("generation", session.generation); put("epoch", session.epoch)
                             }) { event ->
                             if (event is Event.SessionUpdateEvent) {
@@ -713,29 +717,38 @@ class KitRuntimeDriver(
         object : ClientSessionOperations {
             override suspend fun notify(notification: SessionUpdate, _meta: JsonElement?) = Unit
             override suspend fun requestPermissions(toolCall: SessionUpdate.ToolCallUpdate, permissions: List<PermissionOption>, _meta: JsonElement?): RequestPermissionResponse = withConnectionManager {
-                val currentTurn = requireNotNull(turn) { "Permission requested outside a turn" }
-                val payload = permissionPayload(toolCall, permissions, _meta)
-                val requestId = requireNotNull((_meta as? JsonObject)?.get("boscaRuntimeRequestId")?.jsonPrimitive?.content) {
-                    "Runtime permission request has no durable request identity"
-                }
-                val approval = ensureApproval(session, currentTurn, requestId, payload)
-                while (true) {
-                    val current = requireNotNull(repository.approval(currentTurn.id, approval.requestId))
-                    val decision = approvalDecision(session, current)
-                    if (decision != null) {
-                        changeCurrent(session) {
-                            if (activeTurn == currentTurn.id && cancelRequestedAt == null) copy(state = KitRuntimeSessionState.BUSY) else this
-                        }
-                        return@withConnectionManager if (decision == "cancelled") RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
-                        else RequestPermissionResponse(RequestPermissionOutcome.Selected(PermissionOptionId(decision)))
-                    }
-                    delay(1.seconds)
-                }
-                @Suppress("UNREACHABLE_CODE")
-                error("Permission polling ended without an outcome")
+                val decision = awaitApproval(session, requireNotNull(turn), _meta, permissionPayload(toolCall, permissions, _meta))
+                if (decision == "cancelled") RequestPermissionResponse(RequestPermissionOutcome.Cancelled)
+                else RequestPermissionResponse(RequestPermissionOutcome.Selected(PermissionOptionId(decision)))
             }
         }
     }
+
+    private suspend fun awaitApproval(session: KitRuntimeSession, turn: KitRuntimeTurn, meta: JsonElement?, payload: JsonObject): String {
+        val requestId = approvalRequestId(meta)
+        ensureApproval(session, turn, requestId, payload)
+        while (true) {
+            val decision = approvalDecision(session, requireNotNull(repository.approval(turn.id, requestId)))
+            if (decision != null) {
+                resumeAfterApproval(session, turn)
+                return decision
+            }
+            delay(1.seconds)
+        }
+    }
+
+    private suspend fun resumeAfterApproval(session: KitRuntimeSession, turn: KitRuntimeTurn) = transaction {
+        val current = owned(session.sessionId, requireNotNull(session.owner), session.epoch, true)
+        if (current.state == KitRuntimeSessionState.WAITING_FOR_APPROVAL && current.activeTurn == turn.id &&
+            current.cancelRequestedAt == null && repository.approvals(session.sessionId).isEmpty()) {
+            check(repository.save(current.copy(state = KitRuntimeSessionState.BUSY)) == 1)
+        }
+    }
+
+    private fun approvalRequestId(meta: JsonElement?) =
+        requireNotNull((meta as? JsonObject)?.get("boscaRuntimeRequestId")?.jsonPrimitive?.content) {
+            "Runtime request has no durable request identity"
+        }
 
     private fun permissionPayload(toolCall: SessionUpdate.ToolCallUpdate, permissions: List<PermissionOption>, meta: JsonElement?) = buildJsonObject {
         put("toolCall", json.encodeToJsonElement(SessionUpdate.ToolCallUpdate.serializer(), toolCall))
@@ -759,10 +772,11 @@ class KitRuntimeDriver(
             decision = if (current.cancelRequestedAt == null && current.activeTurn == turn.id) null else "cancelled",
             expires = minOf(OffsetDateTime.now().plusSeconds(resolution.configuration.approvalSeconds), requireNotNull(sent.deadline))))
         if (current.cancelRequestedAt != null || current.activeTurn != turn.id) repository.closeApprovals(turn.id)
-        if (current.activeTurn == turn.id && current.cancelRequestedAt == null) {
-            check(repository.save(current.copy(state = KitRuntimeSessionState.WAITING_FOR_APPROVAL)) == 1)
-        }
         requireNotNull(repository.approval(turn.id, tool)).also { approval ->
+            if (approval.decision == null && current.state != KitRuntimeSessionState.WAITING_FOR_APPROVAL &&
+                current.activeTurn == turn.id && current.cancelRequestedAt == null) {
+                check(repository.save(current.copy(state = KitRuntimeSessionState.WAITING_FOR_APPROVAL)) == 1)
+            }
             if (previous == null) afterCommit { telemetry.record(APPROVAL, "started", session, sent, approval) }
         }
     }
@@ -782,24 +796,32 @@ class KitRuntimeDriver(
         return "cancelled"
     }
 
-    private suspend fun reconcilePermissions(session: KitRuntimeSession, turn: KitRuntimeTurn, receipt: RuntimeTurnReceipt, token: String) {
-        receipt.messages.filter { it["method"]?.jsonPrimitive?.content == "session/request_permission" }.forEach { request ->
+    private suspend fun reconcileApprovals(session: KitRuntimeSession, turn: KitRuntimeTurn, receipt: RuntimeTurnReceipt, token: String) {
+        for (request in receipt.messages) {
+            val method = request["method"]?.jsonPrimitive?.content
+            if (method != "session/request_permission" && method != "elicitation/create") continue
             val params = request.getValue("params").jsonObject
-            val tool = params.getValue("_meta").jsonObject.getValue("boscaRuntimeRequestId").jsonPrimitive.content
-            val payload = permissionPayload(
+            val meta = params["_meta"]
+            val form = method == "elicitation/create"
+            val payload = if (form) formApprovalPayload(params) else permissionPayload(
                 json.decodeFromJsonElement(SessionUpdate.ToolCallUpdate.serializer(), params.getValue("toolCall")),
                 json.decodeFromJsonElement(ListSerializer(PermissionOption.serializer()), params.getValue("options")),
-                params["_meta"])
-            val approval = ensureApproval(session, turn, tool, payload)
-            val decision = approvalDecision(session, approval)
+                meta)
+            val decision = if (payload == null) "cancelled" else {
+                approvalDecision(session, ensureApproval(session, turn, approvalRequestId(meta), payload))
+            }
             if (decision != null) {
                 runtime.respond(session, token, buildJsonObject {
-                    put("jsonrpc", "2.0"); put("id", request.getValue("id"))
-                    putJsonObject("result") { putJsonObject("outcome") {
-                        put("outcome", if (decision == "cancelled") "cancelled" else "selected")
-                        if (decision != "cancelled") put("optionId", decision)
-                    } }
+                    put("jsonrpc", "2.0")
+                    put("id", request.getValue("id"))
+                    put("result", if (form) formApprovalResponse(decision) else buildJsonObject {
+                        putJsonObject("outcome") {
+                            put("outcome", if (decision == "cancelled") "cancelled" else "selected")
+                            if (decision != "cancelled") put("optionId", decision)
+                        }
+                    })
                 })
+                resumeAfterApproval(session, turn)
             }
         }
     }
@@ -968,7 +990,12 @@ class KitRuntimeDriver(
             val selection = phase("readiness", config.readinessSeconds) {
                 val connected = KitAcpConnection.connect(this@coroutineScope,
                     AcpTransportFactory { scope -> phase("connection", config.connectionSeconds) { transport.connect(scope) } },
-                    authenticationMethod = config.authenticationMethod, initializeTimeoutMillis = config.readinessSeconds * 1000)
+                    authenticationMethod = config.authenticationMethod, initializeTimeoutMillis = config.readinessSeconds * 1000,
+                    formElicitation = { params ->
+                        val payload = formApprovalPayload(params)
+                        if (turn == null || payload == null) formApprovalResponse("cancelled")
+                        else withConnectionManager { formApprovalResponse(awaitApproval(session, turn, params["_meta"], payload)) }
+                    })
                 connection = connected
                 val previous = if (turn == null && session.restoreWorkspaceOnly) null else session.nativeSessionId
                 val selected = connected.openSession(parameters(session, token, connected), operations(session, turn), previous,

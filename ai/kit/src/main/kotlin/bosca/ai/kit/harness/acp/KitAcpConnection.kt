@@ -11,6 +11,8 @@ import com.agentclientprotocol.common.SessionCreationParameters
 import com.agentclientprotocol.model.AuthMethodId
 import com.agentclientprotocol.model.ClientCapabilities
 import com.agentclientprotocol.model.ContentBlock
+import com.agentclientprotocol.model.ElicitationCapabilities
+import com.agentclientprotocol.model.ElicitationFormCapabilities
 import com.agentclientprotocol.model.Implementation
 import com.agentclientprotocol.model.McpServer
 import com.agentclientprotocol.model.SessionId
@@ -94,6 +96,7 @@ class KitAcpConnection private constructor(
         /**
          * Negotiates ACP v1 with no Runner filesystem/terminal callbacks. Provider authentication uses
          * an advertised method selected by deployment configuration; credentials are not ACP metadata.
+         * A form handler enables session-scoped structured questions.
          */
         @OptIn(UnstableApi::class)
         suspend fun connect(
@@ -101,6 +104,7 @@ class KitAcpConnection private constructor(
             factory: AcpTransportFactory,
             authenticationMethod: String? = null,
             initializeTimeoutMillis: Long = 30_000,
+            formElicitation: (suspend (JsonObject) -> JsonObject)? = null,
         ): KitAcpConnection {
             require(initializeTimeoutMillis > 0)
             val transport = withTimeout(initializeTimeoutMillis) { factory.connect(scope) }
@@ -117,13 +121,15 @@ class KitAcpConnection private constructor(
             var initialized = false
             try {
                 val client = Client(protocol)
-                protocol.rejectHostCallbacks()
+                protocol.configureRunnerCallbacks(formElicitation)
                 protocol.start()
                 val info = exchange(failure) {
                     withTimeout(initializeTimeoutMillis) {
                         client.initialize(ClientInfo(
                             protocolVersion = 1,
-                            capabilities = ClientCapabilities(),
+                            capabilities = if (formElicitation != null) ClientCapabilities(
+                                elicitation = ElicitationCapabilities(form = ElicitationFormCapabilities()),
+                            ) else ClientCapabilities(),
                             implementation = Implementation("bosca-runner", "1"),
                         )).also { agent ->
                             check(agent.protocolVersion == 1) { "Runtime negotiated an unsupported ACP version" }

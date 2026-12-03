@@ -6,7 +6,11 @@ type ChatSession {
     harnessSettings: KitHarnessSettings
     "Current harness lifecycle without extending the idle deadline."
     harnessState: KitHarnessStatus
-    "Pending native harness permission requests; reading does not extend runtime lifetime."
+    """
+    Pending requests from the native harness. Tool approvals include request.toolCall and
+    request.permissions. Questions include request.form (message and requestedSchema)
+    and request.permissions (submit, decline, or cancel). Reading this field leaves the idle deadline unchanged.
+    """
     harnessApprovals: JSON!
     "Unique identifier for this chat session"
     id: UUID!
@@ -111,8 +115,14 @@ type ChatSessionsMutation {
     setHarnessSettings(sessionId: UUID!, choice: KitHarnessChoice): Boolean!
     "Request cancellation of current and queued work; messages accepted afterward remain queued."
     cancel(sessionId: UUID!): Boolean!
-    "Answer a pending native harness permission request."
-    decideHarnessPermission(sessionId: UUID!, approvalId: UUID!, optionId: String!): Boolean!
+    "Answer a pending harness permission request or structured question."
+    decideHarnessPermission(
+        sessionId: UUID!
+        approvalId: UUID!
+        optionId: String!
+        "Answers keyed by field name. Accepted only when submitting a structured question."
+        answers: JSON
+    ): Boolean!
     "Create a new chat session with a specified AI agent"
     create(
         "The chat session definition to create"

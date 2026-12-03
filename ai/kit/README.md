@@ -16,9 +16,10 @@ storage and restore into a new generation when another message arrives. See the
 - The WebSocket carries one JSON-RPC message per text frame. This is a Bosca
   transport, separate from ACP's standard local stdio transport. Binary and
   malformed frames fail the connection. Outgoing messages use a bounded queue.
-- Initialization negotiates ACP v1 and advertises no Runner filesystem or
-  terminal callbacks. An optional authentication method must be advertised by
-  the harness. Provider credentials are not passed in authentication metadata.
+- Initialization negotiates ACP v1 and advertises form elicitation for managed
+  sessions. Studio presents questions through the durable decision flow. Host
+  filesystem and terminal execution stay inside the runtime. An optional
+  authentication method must be advertised by the harness.
 - Session creation/restoration supplies the current workspace and selected MCP
   connections. HTTP/SSE connections require advertised support. Session IDs are
   opaque. Restoration prefers advertised resume, then load, otherwise reports

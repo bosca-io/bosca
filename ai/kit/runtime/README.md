@@ -68,6 +68,12 @@ Studio receives coalesced text, plan, tool and resource updates through the exis
 
 Native permission requests appear in Studio with the operation and the harness's offered options. The Codex image preserves the native MCP approval description even when the adapter has sent no tool update yet. The supervisor retains the tool identity and supported operation previews in the approval receipt. Studio offers refusal or cancellation when the request lacks an identifiable operation.
 
+When a harness sends a session-scoped ACP form, Studio shows its question, fields, and choices above the composer. Users can submit their answers, decline, or cancel. Runner validates answers against the stored schema and returns the decision to the same turn. Forms support non-sensitive text, numbers, booleans, and single or multiple selection, including titled choices. The Runner cancels forms that require custom regular-expression validation or ask for a field marked secret.
+
+The managed Codex image enables `request_user_input` in its default mode. A proposed edit can ask a specific question through that tool. The harness decides when to ask, and a form response returns only the user's input. The write tool still applies its own Bosca authorization.
+
+Deploy the updated Runner, Studio, and runtime images together. Archive warm sessions before changing the negotiated ACP capabilities. Restoring with the new runtime negotiates form support and loads the saved native state.
+
 Decisions are bound to the requesting principal, turn, generation, policy revision and operation digest. Bosca checks the policy revision, current group membership and any custom-setting permission both when accepting a decision and before delivering it to the harness. A replaced operation, expired request, changed authority or completed turn cannot reuse a decision. A disconnected Runner reconciles the same durable request; a stored decision remains in the audit record but is delivered as cancelled if its policy or authority changed.
 
 Stop cancels work already accepted for the conversation and sends native `session/cancel` for the active turn. Permission waits are settled as cancelled. Messages accepted after Stop remain queued. Bosca waits for a terminal response; after `cancellationSeconds` without confirmation it removes the runtime and records an interrupted outcome. Cancellation does not undo completed operations or replay an uncertain turn. A later message restores the last committed archive and supplies canonical context.

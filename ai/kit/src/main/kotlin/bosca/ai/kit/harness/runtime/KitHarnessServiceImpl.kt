@@ -158,7 +158,7 @@ class KitHarnessServiceImpl(
 
     override suspend fun approvals(sessionId: UUID) = repository.approvals(sessionId)
 
-    override suspend fun decide(authentication: AuthenticationContext, sessionId: UUID, approvalId: UUID, optionId: String) = transaction<Unit> {
+    override suspend fun decide(authentication: AuthenticationContext, sessionId: UUID, approvalId: UUID, optionId: String, answers: JsonElement?) = transaction<Unit> {
         val session = requireNotNull(repository.lock(sessionId))
         val principal = requireNotNull(authentication.principal()) { "Not authenticated" }
         val authority = json.decodeFromJsonElement(KitHarnessResolution.serializer(), requireNotNull(session.resolvedSettings)).authority
@@ -176,7 +176,12 @@ class KitHarnessServiceImpl(
         require(approval.expires.isAfter(OffsetDateTime.now())) { "Approval expired" }
         val offered = approval.request.jsonObject.getValue("permissions").jsonArray
         require(offered.any { it.jsonObject.getValue("optionId").jsonPrimitive.content == optionId }) { "Unknown permission option" }
-        check(repository.decide(approvalId, optionId) == 1)
+        val form = approval.request.jsonObject["form"] as? JsonObject
+        val decision = if (form != null) formApprovalDecision(form, optionId, answers) else {
+            require(answers == null) { "This permission request takes no form answers" }
+            optionId
+        }
+        check(repository.decide(approvalId, decision) == 1)
         afterCommit { telemetry.record(KitRuntimeOperation.APPROVAL, "success", session, turn, approval,
             durationMillis = elapsedSince(approval.created), actor = "principal") }
         val config = json.decodeFromJsonElement(KitHarnessConfiguration.serializer(), session.configuration)

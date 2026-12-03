@@ -3,7 +3,7 @@ import gql from 'graphql-tag'
 import { useLocalStorage } from '@vueuse/core'
 import KitGraphQLResult from '~/components/ai/KitGraphQLResult.vue'
 import { decodeChatEvent, harnessEvent, harnessToolArtifacts, newerHarnessEvent } from '~/utils/kitHarness'
-import type { HarnessApproval, HarnessEvent, HarnessState, HarnessSettings, HarnessContext, HarnessSourceSelection } from '~/utils/kitHarness'
+import type { HarnessApproval, HarnessEvent, HarnessState, HarnessSettings, HarnessContext, HarnessSourceSelection, HarnessFormAnswers } from '~/utils/kitHarness'
 
 definePageMeta({
   // Cross-fade with the Kit landing page so arriving with a handed-off message
@@ -148,8 +148,8 @@ const archiveHarnessGql = gql`
   }
 `
 const decideGql = gql`
-  mutation DecideKitPermission($id: UUID!, $approvalId: UUID!, $optionId: String!) {
-    chatSessions { decideHarnessPermission(sessionId: $id, approvalId: $approvalId, optionId: $optionId) }
+  mutation DecideKitPermission($id: UUID!, $approvalId: UUID!, $optionId: String!, $answers: JSON) {
+    chatSessions { decideHarnessPermission(sessionId: $id, approvalId: $approvalId, optionId: $optionId, answers: $answers) }
   }
 `
 
@@ -436,13 +436,13 @@ async function cancelWork() {
   finally { controlling.value = false }
 }
 
-async function decidePermission(approvalId: string, optionId: string) {
+async function decidePermission(approvalId: string, optionId: string, answers?: HarnessFormAnswers) {
   controlling.value = true
   try {
-    await gqlMutation(decideGql, { id: sessionId.value, approvalId, optionId })
+    await gqlMutation(decideGql, { id: sessionId.value, approvalId, optionId, answers })
     await refresh()
   } catch {
-    toast.error('This permission request could not be answered. It may have expired or changed.')
+    toast.error('Could not submit your response. Check the answers and try again if the request is still open.')
     await refresh()
   } finally { controlling.value = false }
 }
