@@ -30,9 +30,13 @@ function label(source: HarnessContext['sources'][number]) {
 
 <template>
   <div class="harness-context">
-    <Button size="sm" icon="paperclip" aria-haspopup="dialog" @click="dialog?.showModal()">
-      {{ context.sources.length ? `Context (${context.sources.length})` : context.notices.length ? 'Review context' : 'Add context' }}
-    </Button>
+    <Button
+      size="sm"
+      icon="plus"
+      aria-haspopup="dialog"
+      :aria-label="context.sources.length ? `Add context, ${context.sources.length} attached` : 'Add context'"
+      title="Add context"
+      @click="dialog?.showModal()" />
     <dialog ref="dialog" class="context-dialog" aria-labelledby="kit-context-title">
       <header class="context-header">
         <h2 id="kit-context-title" tabindex="-1" autofocus>Conversation context</h2>
