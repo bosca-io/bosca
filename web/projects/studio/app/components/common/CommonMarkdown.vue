@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type MdcRenderer from '@nuxtjs/mdc/runtime/components/MDCRenderer.vue'
 /**
  * Renders user-authored Markdown (PR descriptions, repository READMEs, …) as
  * formatted prose. The source is untrusted, so MDC component syntax and raw
@@ -13,6 +14,8 @@ const props = defineProps<{
   value: string
   /** Stable key for MDC's parse cache; include anything whose change should re-render (e.g. an `updated` timestamp). */
   cacheKey?: string
+  /** Application-provided renderers; document frontmatter cannot configure them. */
+  components?: InstanceType<typeof MdcRenderer>['$props']['components']
 }>()
 
 const safeParserOptions = {
@@ -45,7 +48,23 @@ function hashCode(input: string): number {
       :value="value"
       :cache-key="cacheKey"
       :parser-options="safeParserOptions"
-      :tag="false" />
+      :tag="false">
+      <template v-if="components" #default="{ body, error }">
+        <!-- The body may arrive after MDC mounts, starting a new async renderer. -->
+        <Suspense v-if="body && !error">
+          <MDCRenderer
+            :body="body"
+            :components="components"
+            :prose="false"
+            :tag="false" />
+          <template #fallback><div class="markdown-fallback">{{ value }}</div></template>
+        </Suspense>
+        <div v-else class="markdown-fallback">
+          {{ value }}
+          <p v-if="error" class="markdown-error" role="status">Formatting is unavailable. Showing the reply as text.</p>
+        </div>
+      </template>
+    </MDC>
   </div>
 </template>
 
@@ -53,6 +72,9 @@ function hashCode(input: string): number {
 .markdown {
   overflow-wrap: anywhere;
 }
+
+.markdown-fallback { white-space: pre-wrap; }
+.markdown-error { white-space: normal; font-size: 12px; color: var(--fg-2); }
 
 .markdown :deep(> :first-child) { margin-top: 0; }
 .markdown :deep(> :last-child) { margin-bottom: 0; }

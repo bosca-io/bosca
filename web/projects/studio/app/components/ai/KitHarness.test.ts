@@ -62,18 +62,22 @@ describe('Harness conversation', () => {
           permissions: [{ optionId: 'yes', name: 'Allow once', kind: 'allow_once' }] } }],
       }, global: { stubs: { Button } },
     })
-    expect(approval.get('article strong').text()).toBe(title)
-    expect(approval.get('article pre').text()).toBe(query)
-    expect(approval.get('article').text()).toContain('GraphQL operation · Rename')
+    await approval.vm.$nextTick()
+    expect(approval.get('dialog').element.open).toBe(true)
+    expect(approval.get('dialog strong').text()).toBe(title)
+    expect(approval.get('dialog pre').text()).toBe(query)
+    expect(approval.get('dialog').text()).toContain('GraphQL operation · Rename')
     expect(approval.find('script').exists()).toBe(false)
     expect(approval.find('a').exists()).toBe(false)
-    await approval.get('article button').trigger('click')
+    await approval.findAll('dialog button').find(button => button.text() === 'Allow once')!.trigger('click')
     expect(approval.emitted('decide')).toEqual([['approval', 'yes']])
 
     const transcript = mount(KitHarnessTurn, {
       props: { event: event({ tools: [{ title, toolCallId: 'call', status: 'failed', content: [content] }] }) },
       global: { components: { KitHarnessContent } },
     })
+    expect(transcript.find('details').exists()).toBe(false)
+    await transcript.setProps({ showToolActivity: true })
     expect(transcript.get('details pre').text()).toBe(query)
     expect(transcript.get('summary').text()).toContain('failed')
   })
@@ -182,7 +186,7 @@ describe('Harness conversation', () => {
     } } })
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.text()).toContain('<script>private title</script>')
-    expect(wrapper.text()).toContain('Bosca tools are available')
+    expect(wrapper.get('button[aria-haspopup="dialog"]').text()).toBe('Context (1)')
     await wrapper.get('[aria-label="Remove <script>private title</script> from context"]').trigger('click')
     expect(wrapper.emitted('remove')).toEqual([['METADATA', 'source']])
     await wrapper.findAll('button').find(button => button.text() === 'Add content')!.trigger('click')
@@ -277,7 +281,7 @@ describe('Harness conversation', () => {
 
   it('updates streaming text, tool progress and plan in place and retains rich results at completion', async () => {
     const wrapper = mount(KitHarnessTurn, {
-      props: { event: event({ text: 'Working', tools: [{ toolCallId: 'tool', title: 'Read file', status: 'in_progress' }] }) },
+      props: { showToolActivity: true, event: event({ text: 'Working', tools: [{ toolCallId: 'tool', title: 'Read file', status: 'in_progress' }] }) },
       global: { stubs: { KitMessageContent, NuxtLink }, components: { KitHarnessContent } },
     })
     expect(wrapper.text()).toContain('Working')
@@ -321,13 +325,24 @@ describe('Harness conversation', () => {
         ] } }],
       }, global: { stubs: { Button } },
     })
-    await wrapper.findAll('button')[2]!.trigger('click')
+    await wrapper.vm.$nextTick()
+    const dialog = wrapper.get('dialog')
+    expect(dialog.element.open).toBe(true)
+    expect(wrapper.find('.harness-spinner').exists()).toBe(false)
+    await dialog.findAll('button').find(button => button.text() === 'Close')!.trigger('click')
+    expect(dialog.element.open).toBe(false)
+    expect(wrapper.emitted('decide')).toBeUndefined()
+    await wrapper.get('button[aria-haspopup="dialog"]').trigger('click')
+    expect(dialog.element.open).toBe(true)
+    await dialog.findAll('button').find(button => button.text() === 'Deny')!.trigger('click')
     expect(wrapper.emitted('decide')).toEqual([['approval', 'no']])
-    await wrapper.findAll('button')[0]!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Stop')!.trigger('click')
     expect(wrapper.emitted('cancel')).toHaveLength(1)
     await wrapper.setProps({ state: { state: 'WAITING_FOR_APPROVAL', cancellationRequested: true } })
     expect(wrapper.text()).toContain('Stopping current work')
-    expect(wrapper.findAll('button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+    expect(wrapper.findAll('.harness-decisions button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
+    await wrapper.setProps({ approvals: [] })
+    expect(dialog.element.open).toBe(false)
   })
 
   it('archives idle sessions and retries queued work without another message', async () => {

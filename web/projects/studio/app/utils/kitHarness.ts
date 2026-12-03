@@ -53,6 +53,15 @@ export function newerHarnessEvent(current: HarnessEvent, incoming: HarnessEvent)
   return incoming
 }
 
+export function harnessToolArtifacts(event: HarnessEvent) {
+  return event.tools.flatMap(tool => tool.content ?? []).filter(content => {
+    const block = content.type === 'content' ? decodeChatEvent(content.content) : content
+    if (block?.type === 'image' || block?.type === 'resource_link') return true
+    const resource = decodeChatEvent(block?.resource)
+    return resource !== null && harnessAnalyticsResource(resource) !== null
+  })
+}
+
 export function harnessStateLabel(state: HarnessState | null | undefined): string {
   if (state?.cancellationRequested) return 'Stopping current work…'
   return ({ STARTING: 'Preparing session…', RESUMING: 'Restoring session…', READY: 'Ready',
