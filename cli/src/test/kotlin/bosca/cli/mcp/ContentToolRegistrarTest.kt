@@ -16,6 +16,7 @@ class ContentToolRegistrarTest {
     private val id = "11111111-1111-4111-8111-111111111111"
     private val parent = "22222222-2222-4222-8222-222222222222"
     private val template = "33333333-3333-4333-8333-333333333333"
+    private val metadata = """{"__typename":"Metadata","id":"$id","slug":"article","version":3,"locked":false,"parentId":null,"name":"Article","type":"STANDARD","content":{"type":"bosca/v-document","length":null},"labels":[],"languageTag":"en","public":false,"publicContent":false,"publicSupplementary":false,"created":"2026-10-25T00:00:00Z","modified":"2026-10-25T00:00:00Z","uploaded":null,"ready":null,"attributes":{},"systemAttributes":{},"traitIds":[],"source":null,"metadataWorkflow":{"state":"pending","stateValid":null,"pending":null},"supplementary":[],"categories":[]}"""
     private val original = Json.parseToJsonElement("""{"document":{"type":"doc","content":[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"A title"}]},{"type":"paragraph","content":[{"type":"text","text":"Quoted passage","marks":[{"type":"italic"}]},{"type":"text","text":"1","marks":[{"type":"superscript"}]}]}]}}""")
     private val requests = mutableListOf<JsonObject>()
     private val tokens = mutableListOf<String?>()
@@ -36,7 +37,9 @@ class ContentToolRegistrarTest {
             val variables = request.getValue("variables").jsonObject
             val data = when (operation) {
                 "AddMetadata" -> """{"metadata":{"add":{"id":"$id"}}}"""
-                "GetMetadata" -> """{"metadata":{"id":"$id","slug":"article","version":3,"locked":false,"parentId":null,"name":"Article","type":"STANDARD","content":{"type":"bosca/v-document","length":null},"labels":[],"languageTag":"en","public":false,"publicContent":false,"publicSupplementary":false,"created":"2026-10-25T00:00:00Z","modified":"2026-10-25T00:00:00Z","uploaded":null,"ready":null,"attributes":{},"systemAttributes":{},"traitIds":[],"source":null,"metadataWorkflow":{"state":"pending","stateValid":null,"pending":null},"supplementary":[],"categories":[]}}"""
+                "GetMetadata" -> """{"metadata":$metadata}"""
+                "GetSlug" -> """{"slug":$metadata}"""
+                "FindMetadata" -> """{"findMetadata":[$metadata]}"""
                 "GetMetadataDocument" -> buildJsonObject { putJsonObject("metadata") { putJsonObject("document") {
                     put("title", documentTitle); put("content", document)
                     putJsonObject("template") { put("id", template); put("version", 2) }
@@ -53,7 +56,10 @@ class ContentToolRegistrarTest {
                 "SetMetadataPublic" -> """{"metadata":{"setPublic":{"id":"$id"}}}"""
                 else -> error("Unexpected operation $operation")
             }
-            val response = (if (failedOperation == operation) """{"errors":[{"message":"permission denied"}]}"""
+            val requestedSourceConfiguration = Regex("""\bsource\s*\{\s*configuration\b""").containsMatchIn(
+                request.getValue("query").jsonPrimitive.content,
+            )
+            val response = (if (failedOperation == operation || requestedSourceConfiguration) """{"errors":[{"message":"permission denied"}]}"""
                 else """{"data":{"content":$data}}""").toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")
             exchange.sendResponseHeaders(200, response.size.toLong())
@@ -76,6 +82,19 @@ class ContentToolRegistrarTest {
     private fun body(result: CallToolResult) = Json.parseToJsonElement(assertIs<TextContent>(result.content.first()).text).jsonObject
     private fun operationNames() = requests.map { it.getValue("operationName").jsonPrimitive.content }
     private fun variables(index: Int = requests.lastIndex) = requests[index].getValue("variables").jsonObject
+
+    @Test fun `scoped metadata and template reads do not request private source configuration`() = runBlocking {
+        val byId = call("get") { put("id", id) }
+        val bySlug = call("get") { put("slug", "article") }
+        val templates = call("list") { put("contentType", "bosca/v-document-template") }
+        assertFalse(byId.isError == true, byId.toString())
+        assertFalse(bySlug.isError == true, bySlug.toString())
+        assertFalse(templates.isError == true, templates.toString())
+        assertEquals("article", body(byId).getValue("slug").jsonPrimitive.content)
+        assertEquals("article", body(bySlug).getValue("slug").jsonPrimitive.content)
+        assertEquals(listOf("GetMetadata", "GetSlug", "FindMetadata"), operationNames())
+        assertEquals(List<String?>(3) { "Bearer bsk_document_fixture" }, tokens)
+    }
 
     @Test fun `inline document creation defaults title and type and sends the body once`() = runBlocking {
         val result = call("create") { put("name", "Article"); put("documentContent", original) }

@@ -53,7 +53,7 @@ describe('Kit chat page', () => {
     ] }
     await flushPromises()
     expect(composer.find('.harness-spinner').exists()).toBe(false)
-    expect(composer.get('.harness-status').text()).toBe('Ready')
+    expect(composer.find('.harness-status').exists()).toBe(false)
     expect(footer.find('button[aria-label="Stop Kit"]').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -199,8 +199,11 @@ describe('Kit chat page', () => {
     }))
     const wrapper = mount(Chat, { global: {
       components: { KitHarnessControls, KitHarnessTurn, KitHarnessContext },
+      mocks: { buildBreadcrumb: () => [] },
       stubs: {
-        PageShell: { template: '<main><slot /></main>' }, PageHeader: true, Icon: true,
+        PageShell: { template: '<main><slot name="header" /><slot /></main>' },
+        PageHeader: { template: '<header><slot name="actions" /></header>' }, Icon: true,
+        Modal: { emits: ['close'], template: '<section role="dialog"><button aria-label="Close chat settings" @click="$emit(\'close\')" /><slot /></section>' },
         Button: { template: '<button><slot /></button>' },
         KitMessageContent: { props: ['text'], template: '<p>{{ text }}</p>' },
         KitAnalyticsResult: true, KitHarnessContent: true,
@@ -216,7 +219,14 @@ describe('Kit chat page', () => {
     expect(wrapper.text()).toContain('Newest')
     expect(wrapper.text()).not.toContain('Delayed')
     expect(wrapper.text()).not.toContain('mcp.bosca.analytics_query')
-    const toolActivity = wrapper.get('button[aria-label="Tool activity"]')
+    expect(wrapper.find('header button[aria-label="Tool activity"]').exists()).toBe(false)
+    expect(wrapper.find('[role="dialog"] .chat-settings-details').exists()).toBe(false)
+    await wrapper.get('.harness-approval-header button').trigger('click')
+    const chatSettings = wrapper.get('header button[aria-label="Chat settings"]')
+    await chatSettings.trigger('click')
+    await wrapper.get('.chat-settings-details').trigger('click')
+    await wrapper.get('button[aria-label="Close chat settings"]').trigger('click')
+    const toolActivity = wrapper.get('header button[aria-label="Tool activity"]')
     expect(toolActivity.attributes('icon')).toBe('activity')
     expect(toolActivity.attributes('aria-pressed')).toBe('false')
     await toolActivity.trigger('click')
@@ -225,6 +235,10 @@ describe('Kit chat page', () => {
     await toolActivity.trigger('click')
     expect(toolActivity.attributes('aria-pressed')).toBe('false')
     expect(wrapper.text()).not.toContain('mcp.bosca.analytics_query')
+    await chatSettings.trigger('click')
+    await wrapper.get('.chat-settings-details').trigger('click')
+    await wrapper.get('button[aria-label="Close chat settings"]').trigger('click')
+    expect(wrapper.find('header button[aria-label="Tool activity"]').exists()).toBe(false)
     expect(wrapper.getComponent({ name: 'KitGraphQLResult' }).props()).toEqual({ data: storedGraphQL, dataType: '[Metadata]', sdl: 'type Metadata { title: String }' })
     subscriptions.AiChatHistory!({ aiChatHistory: legacy })
     subscriptions.AiChatHistory!({ aiChatHistory: { id: 'null-result', author: 'kit', event: { type: 'graphql-result', data: null } } })
@@ -244,6 +258,7 @@ describe('Kit chat page', () => {
     data.value = { chatSessions: { session: { ...session, messages: [snapshot(1, 'Stale poll')] } } }
     await flushPromises()
     expect(wrapper.text()).toContain('Newest')
+    await wrapper.get('.harness-actions button[aria-haspopup="dialog"]').trigger('click')
     await wrapper.findAll('button').find(button => button.text() === 'Deny')!.trigger('click')
     await flushPromises()
     expect(mutation.mock.calls[0]![1]).toEqual({ id: 'chat', approvalId: 'approval', optionId: 'deny' })

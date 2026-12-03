@@ -37,8 +37,7 @@ import kotlinx.io.buffered
  */
 internal val MCP_SERVER_INSTRUCTIONS = """
     This is the Bosca MCP server. It exposes several independent tool families:
-      • Kit — conversational access to Bosca's AI assistant for analytics questions, image generation,
-        content work, and other platform tasks, including downloading generated assets.
+      • Kit — download generated assets and, in external MCP clients, open conversations with Kit.
       • Memory — explicitly remember, find, update, and forget reusable preferences, facts and decisions.
         Never save memories automatically or store credentials. Saved memories have their own retention.
       • WorkOps planning & tracking — portfolios, programs, projects, specs, requirements, tasks,
@@ -152,7 +151,6 @@ internal suspend fun serveMcp(network: bosca.cli.api.NetworkClient, memorySessio
     val api = WorkOpsApi(network)
     val contentApi = ContentApi(network)
     val analyticsApi = AnalyticsApi(network)
-    val kitApi = KitApi(network)
 
     val server = Server(
         Implementation("bosca-mcp", "1.0.0"),
@@ -170,7 +168,7 @@ internal suspend fun serveMcp(network: bosca.cli.api.NetworkClient, memorySessio
     PipelineToolRegistrar.registerAll(server, bosca.cli.api.PipelineApi(network))
     ScriptureToolRegistrar.registerAll(server, contentApi.scripture)
     AnalyticsToolRegistrar.registerAll(server, analyticsApi)
-    KitToolRegistrar.registerAll(server, kitApi)
+    KitToolRegistrar.registerAll(server, KitApi(network), includeChat = memorySessionId == null)
     MemoryToolRegistrar.registerAll(server, MemoryApi(network, memorySessionId))
     memorySessionId?.let { DelegationToolRegistrar.registerAll(server, bosca.cli.api.DelegationApi(network, it)) }
     GraphQLToolRegistrar.registerAll(server, network.boscaGraphql)

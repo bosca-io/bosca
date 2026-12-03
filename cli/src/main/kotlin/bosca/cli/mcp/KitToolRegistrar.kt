@@ -88,7 +88,7 @@ object KitToolRegistrar {
         name = "kit_download",
         description = """
             Download an image or other content item produced by Kit to an explicit local file path.
-            Use the metadataId returned by kit_chat. Existing files are protected unless overwrite=true.
+            Pass the metadataId for the generated asset. Existing files are protected unless overwrite=true.
         """.trimIndent(),
         inputSchema = ToolSchema(
             properties = buildJsonObject {
@@ -106,9 +106,11 @@ object KitToolRegistrar {
         ),
     )
 
-    fun registerAll(server: Server, api: KitApi) {
-        server.addTool(chatTool) { request ->
-            result { handleChat(api, request.arguments ?: error("Missing arguments")) }
+    fun registerAll(server: Server, api: KitApi, includeChat: Boolean = true) {
+        if (includeChat) {
+            server.addTool(chatTool) { request ->
+                result { handleChat(api, request.arguments ?: error("Missing arguments")) }
+            }
         }
         server.addTool(downloadTool) { request ->
             result { handleDownload(api, request.arguments ?: error("Missing arguments")) }

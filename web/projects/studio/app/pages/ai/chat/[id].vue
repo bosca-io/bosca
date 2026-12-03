@@ -316,7 +316,10 @@ const processing = ref(Boolean(handoff))
 const input = ref('')
 const sending = ref(false)
 const controlling = ref(false)
+const settingsOpen = ref(false)
+const showHarnessDetails = useLocalStorage('bosca:kit:harness-details', false, { initOnMounted: true })
 const showToolActivity = useLocalStorage('bosca:kit:tool-activity', false, { initOnMounted: true })
+const toolActivityVisible = computed(() => showHarnessDetails.value && showToolActivity.value)
 const turnPending = computed(() => sending.value || processing.value
   || messages.value.some(message => message.id.startsWith('optimistic-')))
 const visibleMessages = computed(() => messages.value.filter(isMessageVisible))
@@ -324,7 +327,7 @@ const visibleMessages = computed(() => messages.value.filter(isMessageVisible))
 function isMessageVisible(message: ChatMessage) {
   return message.kind !== 'harness' || Boolean(message.event.text || message.event.content.length
     || harnessToolArtifacts(message.event).length
-    || (showToolActivity.value && (message.event.plan.length || message.event.tools.length))
+    || (toolActivityVisible.value && (message.event.plan.length || message.event.tools.length))
     || ['CANCELLED', 'INTERRUPTED', 'FAILED'].includes(message.event.status))
 }
 
@@ -635,18 +638,29 @@ onUnmounted(() => {
             :disabled="controlling"
             @click="changeRuntime(false)">Archive Session</Button>
           <Button size="sm" icon="list" @click="router.push('/ai/history')">History</Button>
+          <Button
+            size="sm"
+            icon="settings"
+            aria-label="Chat settings"
+            aria-haspopup="dialog"
+            title="Chat settings"
+            @click="settingsOpen = true" />
+          <Button
+            v-if="showHarnessDetails"
+            class="chat-tool-activity"
+            size="sm"
+            icon="activity"
+            :primary="toolActivityVisible"
+            :accent="accent"
+            aria-label="Tool activity"
+            :aria-pressed="toolActivityVisible"
+            :title="toolActivityVisible ? 'Hide tool activity' : 'Show tool activity'"
+            @click="showToolActivity = !showToolActivity" />
         </template>
       </PageHeader>
     </template>
 
     <div class="chat-layout">
-      <KitHarnessSettings
-        v-if="session?.harnessSettings"
-        :settings="session.harnessSettings"
-        :busy="savingSettings"
-        @change="setHarnessSettings"
-        @model="(model, reasoning) => setHarnessSettings(session?.harnessSettings?.effectiveProfile ?? null, undefined, { model, reasoning })"
-        @connections="keys => setHarnessSettings(session?.harnessSettings?.requestedProfile ?? session?.harnessSettings?.effectiveProfile ?? null, keys)" />
       <div ref="messagesEl" class="chat-messages" @scroll.passive="onMessagesScroll">
         <div v-if="!messages.length && queryStatus === 'pending'" class="chat-loading">
           <Icon name="wand" :size="24" color="var(--fg-4)" />
@@ -674,7 +688,7 @@ onUnmounted(() => {
               <KitMessageContent v-if="msg.role === 'assistant'" :text="msg.text" />
               <template v-else>{{ msg.text }}</template>
             </div>
-            <KitHarnessTurn v-else-if="msg.kind === 'harness'" :event="msg.event" :show-tool-activity="showToolActivity" />
+            <KitHarnessTurn v-else-if="msg.kind === 'harness'" :event="msg.event" :show-tool-activity="toolActivityVisible" />
             <KitGraphQLResult
               v-else-if="msg.kind === 'graphql'"
               :data="msg.data"
@@ -747,16 +761,6 @@ onUnmounted(() => {
             @decide="decidePermission">
             <div class="chat-turn-actions">
               <Button
-                class="chat-tool-activity"
-                size="sm"
-                icon="activity"
-                :primary="showToolActivity"
-                :accent="accent"
-                aria-label="Tool activity"
-                :aria-pressed="showToolActivity"
-                :title="showToolActivity ? 'Hide tool activity' : 'Show tool activity'"
-                @click="showToolActivity = !showToolActivity" />
-              <Button
                 v-if="canStop"
                 size="sm"
                 icon="stop"
@@ -779,6 +783,28 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+    <Modal
+      v-if="settingsOpen"
+      title="Chat settings"
+      icon="settings"
+      :accent="accent"
+      @close="settingsOpen = false">
+      <Button
+        class="chat-settings-details"
+        size="sm"
+        :primary="showHarnessDetails"
+        :accent="accent"
+        :aria-pressed="showHarnessDetails"
+        @click="showHarnessDetails = !showHarnessDetails">Show technical details</Button>
+      <KitHarnessSettings
+        v-if="session?.harnessSettings"
+        :settings="session.harnessSettings"
+        :busy="savingSettings"
+        :show-details="showHarnessDetails"
+        @change="setHarnessSettings"
+        @model="(model, reasoning) => setHarnessSettings(session?.harnessSettings?.effectiveProfile ?? null, undefined, { model, reasoning })"
+        @connections="keys => setHarnessSettings(session?.harnessSettings?.requestedProfile ?? session?.harnessSettings?.effectiveProfile ?? null, keys)" />
+    </Modal>
     <MetadataPickerModal v-if="contentPickerOpen" @select="source => changeContext('METADATA', source.id)" @close="contentPickerOpen = false" />
     <CollectionPickerModal v-if="collectionPickerOpen" @select="source => changeContext('COLLECTION', source.id)" @close="collectionPickerOpen = false" />
     <KitContextPicker
@@ -955,5 +981,6 @@ onUnmounted(() => {
 }
 
 .chat-tool-activity[aria-pressed="true"] { background: var(--bg-3); }
+.chat-settings-details { align-self: flex-start; }
 .chat-turn-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 </style>

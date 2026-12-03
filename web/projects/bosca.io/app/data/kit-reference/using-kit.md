@@ -32,9 +32,11 @@ These are available tool paths, not a guarantee that a model will choose the rig
 
 ## Model and harness choices
 
-An administrator sets managed defaults and approved profiles. Users with the private policy's `EXECUTE` permission can select permitted overrides. Studio exposes model and reasoning choices only where the policy and current harness capabilities allow them.
+Open **Chat settings** in the conversation header to select a model or reasoning effort for the next turn. An administrator sets the defaults and allowed choices in the private `kit.harness` configuration. Users with its `EXECUTE` permission can select options advertised by the active harness and allowed by that policy. [Model and reasoning policy](/kit-reference/configuration#model-and-reasoning-policy)
 
-Changing a model can keep the warm native session. A profile or model-policy change drains the old generation and starts a new native session with eligible workspace files. A saved choice is rechecked before each turn and after restore; stale or revoked choices fall back to managed defaults visibly. Selecting a new profile applies to subsequent activation/work, and its model choices become available after activation.
+Enable **Show technical details** in Chat settings to see the active harness, effective model and reasoning, connections, and runtime notices. This browser preference also makes the **Tool activity** button available in the header.
+
+Changing a model can keep the warm native session. A profile or model-policy change drains the old generation and starts a new native session with eligible workspace files. Kit rechecks saved choices before each turn and after restore. If a choice is stale or revoked, Kit uses the managed default and shows the reason in technical details. A different profile's model choices become available after activation.
 
 The displayed model list does not establish provider entitlement, remaining account budget, or a supported service tier. Provider account limits still apply.
 

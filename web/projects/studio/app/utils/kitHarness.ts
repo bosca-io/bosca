@@ -64,7 +64,7 @@ export function harnessToolArtifacts(event: HarnessEvent) {
 
 export function harnessStateLabel(state: HarnessState | null | undefined): string {
   if (state?.cancellationRequested) return 'Stopping current work…'
-  return ({ STARTING: 'Preparing session…', RESUMING: 'Restoring session…', READY: 'Ready',
+  return ({ STARTING: 'Preparing session…', RESUMING: 'Restoring session…',
     BUSY: 'Kit is working…', WAITING_FOR_APPROVAL: 'Waiting for your decision',
     STOPPING: 'Saving session…', STOPPED: 'Session archived', FAILED: 'Session interrupted',
   } as Record<string, string>)[state?.state ?? ''] ?? ''
