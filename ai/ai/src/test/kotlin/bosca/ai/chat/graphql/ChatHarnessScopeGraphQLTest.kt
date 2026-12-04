@@ -125,6 +125,20 @@ class ChatHarnessScopeGraphQLTest {
             assertTrue(submitted.errors.isEmpty(), submitted.errors.toString())
             coVerify(exactly = 1) { harness.decide(any(), session.id, approvalId, "accept",
                 Json.parseToJsonElement("""{"choice":"Confirm","publish":false}""")) }
+            val decide = """
+                mutation DecideKitPermission(${'$'}id: UUID!, ${'$'}approvalId: UUID!, ${'$'}optionId: String!, ${'$'}answers: JSON) {
+                    chatSessions { decideHarnessPermission(sessionId: ${'$'}id, approvalId: ${'$'}approvalId, optionId: ${'$'}optionId, answers: ${'$'}answers) }
+                }
+            """.trimIndent()
+            val parameters = mapOf("id" to session.id.toString(), "approvalId" to approvalId.toString(), "optionId" to "allow")
+            val context = GraphQLContext(mapOf("authenticationContext" to object : AuthenticationContext(null, null) {
+                override fun principal() = allowed
+            }))
+            for (variables in listOf(parameters, parameters + ("answers" to null))) {
+                val result = graphql.execute(GraphQLRequest(decide, variables = variables, context = context))
+                assertTrue(result.errors.isEmpty(), result.errors.toString())
+            }
+            coVerify(exactly = 2) { harness.decide(any(), session.id, approvalId, "allow", null) }
             val source = KitContextSelection(KitContextSourceKind.GIT_FILE, UUID.random(), "main", "docs/plan.md")
             val add = "addHarnessSource(sessionId: \"${session.id}\", source: {kind: GIT_FILE, id: \"${source.id}\", ref: \"main\", path: \"docs/plan.md\"})"
             assertTrue(execute(add, allowed).errors.isEmpty())

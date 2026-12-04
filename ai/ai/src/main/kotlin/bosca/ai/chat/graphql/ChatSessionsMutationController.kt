@@ -15,6 +15,7 @@ import bosca.security.service.SecurityException
 import bosca.serialization.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -128,7 +129,7 @@ class ChatSessionsMutationController(
     @Field
     suspend fun decideHarnessPermission(authentication: AuthenticationContext, sessionId: UUID, approvalId: UUID, optionId: String, answers: JsonElement? = null): Boolean {
         verifySessionOwnership(authentication, sessionId)
-        harness.decide(authentication, sessionId, approvalId, optionId, answers)
+        harness.decide(authentication, sessionId, approvalId, optionId, answers?.takeUnless { it is JsonNull })
         return true
     }
 
