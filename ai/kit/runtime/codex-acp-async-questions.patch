@@ -1,0 +1,17 @@
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -31653,6 +31653,14 @@
+         return this.renderer.render(this.subagents.legacyCollaborationCompleted(event.item));
+       case "agentMessage":
+         this.rememberAgentMessagePhase(event.item);
++        if (event.item.delivery === "async" && event.item.questions?.length) {
++          return createAgentTextMessageChunk("", event.item.id, {
++            boscaAsyncQuestion: {
++              itemId: event.item.id,
++              questions: event.item.questions
++            }
++          });
++        }
+         return null;
+       case "plan":
+         return await this.createCompletedPlanEvent(event.item);

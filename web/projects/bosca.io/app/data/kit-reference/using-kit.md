@@ -44,7 +44,7 @@ The displayed model list does not establish provider entitlement, remaining acco
 
 When the harness asks a structured question, Studio opens a dialog above the message box. Read the question and proposed change, then review and submit your answers or choose **Decline** or **Cancel**. If you close the dialog to read the conversation, use **Review question** to reopen it.
 
-For example, ask Kit to propose changes to a document and wait for confirmation. A harness can ask you to choose **Confirm** before applying the proposed changes. Your response goes back to the current turn, and Kit still needs your Bosca permissions to save the edit.
+For example, ask Kit to propose changes to a document and wait for confirmation. A harness can ask you to choose **Confirm** before applying the proposed changes. A blocking question sends your answer to the current turn. Codex can also ask a question that stays open after its turn finishes. Choose a suggested answer or type your own. Studio sends that answer into the same conversation as a new input. Kit still needs your Bosca permissions to save the edit.
 
 ## Session controls
 

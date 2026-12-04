@@ -296,11 +296,11 @@ class KitRuntimeDriver(
         val next = transaction {
             val locked = owned(id, owner, epoch, lock = true)
             val turn = repository.next(id)
-            if (retire && repository.approvals(id).isEmpty()) {
+            if (retire && !repository.hasBlockingApprovals(id)) {
                 check(repository.save(locked.copy(state = KitRuntimeSessionState.STOPPING)) == 1)
             } else if (turn != null) {
                 check(repository.save(locked.copy(state = KitRuntimeSessionState.BUSY, activeTurn = turn.id)) == 1)
-            } else if (locked.idleAt.isBefore(OffsetDateTime.now()) && repository.approvals(id).isEmpty()) {
+            } else if (locked.idleAt.isBefore(OffsetDateTime.now()) && !repository.hasBlockingApprovals(id)) {
                 check(repository.save(locked.copy(state = KitRuntimeSessionState.STOPPING)) == 1)
             }
             if (retire) null else turn
@@ -595,7 +595,17 @@ class KitRuntimeDriver(
         val resolvedContext = prepareContext(session, turn)
         val checked = refreshContext(session, resolvedContext.manifest)
         if (checked.contextReset != null) return
-        val message = json.decodeFromJsonElement(ChatMessageInput.serializer(), turn.message)
+        val asyncAnswer = turn.message.jsonObject["asyncQuestion"] as? JsonObject
+        val content = if (asyncAnswer == null) {
+            json.decodeFromJsonElement(ChatMessageInput.serializer(), turn.message).parts.map { ContentBlock.Text(it.text) }
+        } else listOf(ContentBlock.Text(asyncAnswer.getValue("reply").jsonPrimitive.content))
+        // A queued answer must still reach the native conversation that asked its question.
+        if (asyncAnswer != null && !asyncAnswer.matchesAsyncQuestion(
+                checked, OffsetDateTime.parse(asyncAnswer.getValue("askedAt").jsonPrimitive.content),
+            )) {
+            complete(session, turn, KitRuntimeTurnStatus.CANCELLED, null, "Kit's question expired because the conversation context changed.")
+            return
+        }
         withSession(session, token, turn) { connection, selection ->
             val sent = transaction {
                 val current = owned(session.sessionId, requireNotNull(session.owner), session.epoch, true)
@@ -635,13 +645,15 @@ class KitRuntimeDriver(
                             model = LLModel(OpenAILLMProvider, "remote-harness", listOf(LLMCapability.Completion)), maxAgentIterations = 3),
                         strategy = kitAcpStrategy()).createAgentAndRun(KitAcpTurn(connection, selection.session,
                             resolvedContext.content(connection.agentInfo.capabilities.promptCapabilities.embeddedContext) +
-                                ContentBlock.Text("When confirmation is required for a proposed change, use structured user input if available. " +
-                                    "Describe the exact change and offer Confirm and Cancel. Wait for an explicit Confirm before making the change. " +
-                                    "If structured input is unavailable, ask in chat and end the turn.") +
-                                message.parts.map { ContentBlock.Text(it.text) }, buildJsonObject {
+                                ContentBlock.Text("When a proposed change requires confirmation, use the blocking question tool if available. " +
+                                    "In Codex, use request_user_input. Include the exact proposed change and the choices Confirm and Cancel. " +
+                                    "Wait for explicit confirmation before writing. If you ask asynchronously, end the turn after asking. " +
+                                    "Keep waiting for the user's answer in the next turn. If the user retries while confirmation is still needed, ask again.") +
+                                content, buildJsonObject {
                                 put("turnId", turn.id.toString()); put("generation", session.generation); put("epoch", session.epoch)
                             }) { event ->
                             if (event is Event.SessionUpdateEvent) {
+                                recordAsyncQuestion(session, sent, event.update)
                                 transcript.accept(event.update)
                                 persistTranscript(session, transcript.snapshot())
                             }
@@ -740,7 +752,7 @@ class KitRuntimeDriver(
     private suspend fun resumeAfterApproval(session: KitRuntimeSession, turn: KitRuntimeTurn) = transaction {
         val current = owned(session.sessionId, requireNotNull(session.owner), session.epoch, true)
         if (current.state == KitRuntimeSessionState.WAITING_FOR_APPROVAL && current.activeTurn == turn.id &&
-            current.cancelRequestedAt == null && repository.approvals(session.sessionId).isEmpty()) {
+            current.cancelRequestedAt == null && !repository.hasBlockingApprovals(session.sessionId)) {
             check(repository.save(current.copy(state = KitRuntimeSessionState.BUSY)) == 1)
         }
     }
@@ -758,22 +770,37 @@ class KitRuntimeDriver(
         })
     }
 
-    private suspend fun ensureApproval(session: KitRuntimeSession, turn: KitRuntimeTurn, tool: String, payload: JsonElement): KitRuntimeApproval = transaction {
+    private suspend fun recordAsyncQuestion(session: KitRuntimeSession, turn: KitRuntimeTurn, update: SessionUpdate) {
+        val meta = (update as? SessionUpdate.AgentMessageChunk)?._meta as? JsonObject ?: return
+        val question = meta["boscaAsyncQuestion"] as? JsonObject ?: return
+        val payload = asyncQuestionPayload(question) ?: return
+        if (delegations.deadline(session.sessionId) != null) return
+        val itemId = payload.getValue("codexQuestionItemId").jsonPrimitive.content
+        ensureApproval(session, turn, "codex-question:$itemId", payload)
+    }
+
+    private suspend fun ensureApproval(session: KitRuntimeSession, turn: KitRuntimeTurn, tool: String, payload: JsonObject): KitRuntimeApproval = transaction {
         val current = owned(session.sessionId, requireNotNull(session.owner), session.epoch, true)
         val sent = requireNotNull(repository.turn(turn.id))
         val resolution = json.decodeFromJsonElement(KitHarnessResolution.serializer(), requireNotNull(sent.resolvedSettings))
-        val request = JsonObject(payload.jsonObject + mapOf("generation" to JsonPrimitive(session.generation),
+        val async = "codexQuestionItemId" in payload
+        val binding = if (!async) emptyMap() else mapOf(
+            "nativeSessionId" to JsonPrimitive(requireNotNull(current.nativeSessionId)),
+            "contextRevision" to requireNotNull(sent.contextManifest).jsonObject.getValue("revision"),
+        )
+        val request = JsonObject(payload + binding + mapOf("generation" to JsonPrimitive(session.generation),
             "policyVersion" to JsonPrimitive(resolution.policyVersion),
             "turnId" to JsonPrimitive(turn.id.toString()), "principalId" to JsonPrimitive(session.principalId.toString()),
             "digest" to JsonPrimitive(MessageDigest.getInstance("SHA-256").digest(payload.toString().encodeToByteArray()).joinToString("") { "%02x".format(it) })))
         val previous = repository.approval(turn.id, tool)
         check(previous == null || previous.request == request) { "Permission operation changed" }
+        val expires = OffsetDateTime.now().plusSeconds(resolution.configuration.approvalSeconds)
         repository.addApproval(KitRuntimeApproval(UUID.random(), session.sessionId, turn.id, tool, request,
             decision = if (current.cancelRequestedAt == null && current.activeTurn == turn.id) null else "cancelled",
-            expires = minOf(OffsetDateTime.now().plusSeconds(resolution.configuration.approvalSeconds), requireNotNull(sent.deadline))))
+            expires = if (async) expires else minOf(expires, requireNotNull(sent.deadline))))
         if (current.cancelRequestedAt != null || current.activeTurn != turn.id) repository.closeApprovals(turn.id)
         requireNotNull(repository.approval(turn.id, tool)).also { approval ->
-            if (approval.decision == null && current.state != KitRuntimeSessionState.WAITING_FOR_APPROVAL &&
+            if (!async && approval.decision == null && current.state != KitRuntimeSessionState.WAITING_FOR_APPROVAL &&
                 current.activeTurn == turn.id && current.cancelRequestedAt == null) {
                 check(repository.save(current.copy(state = KitRuntimeSessionState.WAITING_FOR_APPROVAL)) == 1)
             }
@@ -832,7 +859,7 @@ class KitRuntimeDriver(
         val durableTurn = requireNotNull(repository.turn(turn.id))
         if (durableTurn.status.terminal) return@transaction
         check(repository.finish(turn.id, status, result) == 1)
-        repository.closeApprovals(turn.id)
+        repository.closeApprovals(turn.id, keepAsync = status == KitRuntimeTurnStatus.COMPLETED)
         history.upsertMessage(transcript?.snapshot(KitHarnessTurnStatus.valueOf(status.name), true) ?: terminalMessage(current, turn, status))
         if (text.isNotBlank()) sessions.recordResponse(session.sessionId, KitResponse.Text(text))
         delegations.finish(current, durableTurn, status, text)
@@ -1053,11 +1080,15 @@ class KitRuntimeDriver(
         })
     }
 
-    private fun transcript(session: KitRuntimeSession, turn: KitRuntimeTurn, receipt: RuntimeTurnReceipt) = KitRuntimeTranscript(session, turn, json).also { transcript ->
-        receipt.messages.filter { it["method"]?.jsonPrimitive?.content == "session/update" }.forEach {
-            transcript.accept(json.decodeFromJsonElement(SessionUpdate.serializer(), it.getValue("params").jsonObject.getValue("update")))
+    private suspend fun transcript(session: KitRuntimeSession, turn: KitRuntimeTurn, receipt: RuntimeTurnReceipt) =
+        KitRuntimeTranscript(session, turn, json).also { transcript ->
+            for (message in receipt.messages) {
+                if (message["method"]?.jsonPrimitive?.content != "session/update") continue
+                val update = json.decodeFromJsonElement(SessionUpdate.serializer(), message.getValue("params").jsonObject.getValue("update"))
+                recordAsyncQuestion(session, turn, update)
+                transcript.accept(update)
+            }
         }
-    }
 
     private suspend fun persistTranscript(session: KitRuntimeSession, message: ChatHistoryMessage?) {
         if (message == null) return

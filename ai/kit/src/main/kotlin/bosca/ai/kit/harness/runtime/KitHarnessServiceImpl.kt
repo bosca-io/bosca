@@ -1,6 +1,7 @@
 package bosca.ai.kit.harness.runtime
 
 import bosca.ai.chat.model.ChatMessageInput
+import bosca.ai.chat.model.ChatMessagePartInput
 import bosca.ai.chat.service.ChatHistoryService
 import bosca.ai.kit.agents.session.KitSessionService
 import bosca.ai.kit.harness.*
@@ -144,19 +145,32 @@ class KitHarnessServiceImpl(
         transaction {
             val session = requireNotNull(repository.lock(sessionId))
             require(session.deletedAt == null && session.state != KitRuntimeSessionState.FAILED) { "Runtime requires recovery: ${session.failure}" }
-            val config = json.decodeFromJsonElement(KitHarnessConfiguration.serializer(), session.configuration)
-            // Capture the context boundary before this message, including when more turns are queued.
-            val turn = KitRuntimeTurn(UUID.random(), sessionId, message = json.encodeToJsonElement(ChatMessageInput.serializer(), message),
-                created = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS))
-            sessions.recordUserMessage(sessionId, message)
-            repository.add(turn)
-            check(repository.save(session.copy(idleAt = OffsetDateTime.now().plusSeconds(config.idleSeconds))) == 1)
-            history.setProcessing(sessionId, true)
-            KitRuntimeJob(sessionId).enqueue()
+            enqueueMessage(session, message)
         }
     }
 
-    override suspend fun approvals(sessionId: UUID) = repository.approvals(sessionId)
+    private suspend fun enqueueMessage(session: KitRuntimeSession, message: ChatMessageInput, asyncQuestion: JsonObject? = null) {
+        val config = json.decodeFromJsonElement(KitHarnessConfiguration.serializer(), session.configuration)
+        val encoded = json.encodeToJsonElement(ChatMessageInput.serializer(), message).jsonObject
+        // An async answer carries its native session binding separately from the visible chat message.
+        val turnMessage = if (asyncQuestion == null) encoded else JsonObject(encoded + ("asyncQuestion" to asyncQuestion))
+        // Capture the context boundary before this message, including when more turns are queued.
+        val turn = KitRuntimeTurn(UUID.random(), session.sessionId, message = turnMessage,
+            created = OffsetDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS))
+        sessions.recordUserMessage(session.sessionId, message)
+        repository.add(turn)
+        check(repository.save(session.copy(idleAt = OffsetDateTime.now().plusSeconds(config.idleSeconds))) == 1)
+        history.setProcessing(session.sessionId, true)
+        KitRuntimeJob(session.sessionId).enqueue()
+    }
+
+    override suspend fun approvals(sessionId: UUID): List<KitRuntimeApproval> {
+        val pending = repository.approvals(sessionId)
+        if (pending.none { it.request.jsonObject.containsKey("codexQuestionItemId") }) return pending
+        val session = repository.get(sessionId)
+        return pending.filter { "codexQuestionItemId" !in it.request.jsonObject ||
+            session != null && it.request.jsonObject.matchesAsyncQuestion(session, it.created) }
+    }
 
     override suspend fun decide(authentication: AuthenticationContext, sessionId: UUID, approvalId: UUID, optionId: String, answers: JsonElement?) = transaction<Unit> {
         val session = requireNotNull(repository.lock(sessionId))
@@ -167,9 +181,17 @@ class KitHarnessServiceImpl(
         require(authority.groups.all { it in currentGroups && principal.hasGroup(it) }) { "Approval authority changed" }
         val approval = repository.approvals(sessionId).firstOrNull { it.id == approvalId }
             ?: error("Approval is no longer pending")
-        require(session.deletedAt == null && session.cancelRequestedAt == null && session.activeTurn == approval.turnId &&
-            approval.request.jsonObject["generation"]?.jsonPrimitive?.long == session.generation) { "Approval is stale" }
+        val request = approval.request.jsonObject
+        val async = "codexQuestionItemId" in request
         val turn = requireNotNull(repository.turn(approval.turnId))
+        require(session.deletedAt == null && session.cancelRequestedAt == null) { "Approval is stale" }
+        if (async) {
+            require(request.matchesAsyncQuestion(session, approval.created) &&
+                (turn.status == KitRuntimeTurnStatus.SENT || turn.status == KitRuntimeTurnStatus.COMPLETED)) { "Question is stale" }
+            require(delegations.child(sessionId) == null) { "Managed children are dispatched by their parent task" }
+        } else {
+            require(session.activeTurn == approval.turnId && request["generation"]?.jsonPrimitive?.long == session.generation) { "Approval is stale" }
+        }
         val resolution = json.decodeFromJsonElement(KitHarnessResolution.serializer(), requireNotNull(turn.resolvedSettings))
         require(approval.request.jsonObject["policyVersion"]?.jsonPrimitive?.content == resolution.policyVersion &&
             policy.isApprovalCurrent(session.principalId, resolution)) { "Approval policy or authority changed" }
@@ -184,6 +206,20 @@ class KitHarnessServiceImpl(
         check(repository.decide(approvalId, decision) == 1)
         afterCommit { telemetry.record(KitRuntimeOperation.APPROVAL, "success", session, turn, approval,
             durationMillis = elapsedSince(approval.created), actor = "principal") }
+        if (async && optionId == "accept" && form != null) {
+            val answer = buildJsonObject {
+                for (key in listOf("generation", "nativeSessionId", "contextRevision", "policyVersion")) put(key, request.getValue(key))
+                put("askedAt", requireNotNull(approval.created).toString())
+                put("reply", asyncQuestionReply(form, decision))
+            }
+            val fields = form.getValue("requestedSchema").jsonObject.getValue("properties").jsonObject
+            val parts = Json.parseToJsonElement(decision).jsonObject.map { (id, value) ->
+                val question = fields.getValue(id).jsonObject.getValue("title").jsonPrimitive.content
+                ChatMessagePartInput("text", "$question\n${value.jsonPrimitive.content}")
+            }
+            enqueueMessage(session, ChatMessageInput("user", parts), answer)
+            return@transaction
+        }
         val config = json.decodeFromJsonElement(KitHarnessConfiguration.serializer(), session.configuration)
         check(repository.save(session.copy(idleAt = OffsetDateTime.now().plusSeconds(config.idleSeconds))) == 1)
         KitRuntimeJob(sessionId).enqueue()
@@ -238,7 +274,7 @@ class KitHarnessServiceImpl(
 
     override suspend fun retire(sessionId: UUID) = transaction<Unit> {
         val session = repository.lock(sessionId) ?: return@transaction
-        require(session.activeTurn == null && repository.next(sessionId) == null && repository.approvals(sessionId).isEmpty()) { "Conversation has unfinished work" }
+        require(session.activeTurn == null && repository.next(sessionId) == null && !repository.hasBlockingApprovals(sessionId)) { "Conversation has unfinished work" }
         if (session.state == KitRuntimeSessionState.READY) {
             check(repository.save(session.copy(idleAt = OffsetDateTime.now())) == 1)
             KitRuntimeJob(sessionId).enqueue()

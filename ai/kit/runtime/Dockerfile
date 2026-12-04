@@ -27,9 +27,9 @@ WORKDIR /workspace
 # Keep Codex as the default target.
 FROM base AS codex
 WORKDIR /opt/runtime
-COPY package.json package-lock.json compatibility.json codex-acp-mcp-approval.patch ./
+COPY package.json package-lock.json compatibility.json codex-acp-mcp-approval.patch codex-acp-async-questions.patch ./
 RUN npm ci --omit=dev --no-audit --no-fund \
-    && git apply --directory=node_modules/@agentclientprotocol/codex-acp codex-acp-mcp-approval.patch
+    && git apply --directory=node_modules/@agentclientprotocol/codex-acp codex-acp-mcp-approval.patch codex-acp-async-questions.patch
 ENV CODEX_HOME=/state/harness INITIAL_AGENT_MODE=workspace-write \
     CODEX_CONFIG='{"features":{"default_mode_request_user_input":true}}' \
     BOSCA_ACP_COMMAND='["/opt/runtime/node_modules/.bin/codex-acp"]'

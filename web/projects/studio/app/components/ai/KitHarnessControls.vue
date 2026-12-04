@@ -50,7 +50,7 @@ const dialogPosition = ref<Record<string, string>>({})
 const phase = computed(() => {
   const state = props.state?.state
   if (props.state?.cancellationRequested) return 'STOPPING'
-  if (approval.value) return 'WAITING_FOR_APPROVAL'
+  if (approval.value && !form.value?.asynchronous) return 'WAITING_FOR_APPROVAL'
   if (props.processing && (!state || state === 'READY' || state === 'STOPPED')) return 'BUSY'
   return state
 })

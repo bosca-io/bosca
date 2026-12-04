@@ -49,7 +49,7 @@ internal fun formApprovalPayload(params: JsonObject): JsonObject? {
     }
 }
 
-private fun formOption(id: String, label: String, kind: String) = buildJsonObject {
+internal fun formOption(id: String, label: String, kind: String) = buildJsonObject {
     put("optionId", id)
     put("name", label)
     put("kind", kind)

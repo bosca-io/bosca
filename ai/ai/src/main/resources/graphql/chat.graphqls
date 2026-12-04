@@ -9,7 +9,9 @@ type ChatSession {
     """
     Pending requests from the native harness. Tool approvals include request.toolCall and
     request.permissions. Questions include request.form (message and requestedSchema)
-    and request.permissions (submit, decline, or cancel). Reading this field leaves the idle deadline unchanged.
+    and request.permissions (the available decisions). Async questions have form.asynchronous set to true
+    and can stay pending after their turn. Async form fields may include suggested answers and take free text.
+    Reading this field leaves the idle deadline unchanged.
     """
     harnessApprovals: JSON!
     "Unique identifier for this chat session"
