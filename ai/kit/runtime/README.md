@@ -70,9 +70,11 @@ Native permission requests appear in Studio with the operation and the harness's
 
 When a harness sends a session-scoped ACP form, Studio shows its question, fields, and choices above the composer. Users can submit their answers, decline, or cancel. Runner validates answers against the stored schema and returns the decision to the same turn. Forms support non-sensitive text, numbers, booleans, and single or multiple selection, including titled choices. The Runner cancels forms that require custom regular-expression validation or ask for a field marked secret.
 
+The managed Codex image also forwards async questions from `request_user_input_async`. The adapter sends the question fields as metadata on an ACP session update. The runtime journals the update. Runner records the pending question and Studio presents it through the decision dialog. An async question can remain open after its turn completes and across idle archival when the checkpoint includes the question and restores the same native session and context. Submitting an answer queues a new input with Codex's original question ID. If policy, context, or native session identity changes, the old question expires.
+
 The managed Codex image enables `request_user_input` in its default mode. A proposed edit can ask a specific question through that tool. The harness decides when to ask, and a form response returns only the user's input. The write tool still applies its own Bosca authorization.
 
-Deploy the updated Runner, Studio, and runtime images together. Archive warm sessions before changing the negotiated ACP capabilities. Restoring with the new runtime negotiates form support and loads the saved native state.
+Deploy the updated Bosca API, Runner, Studio, and runtime images together. Archive warm sessions before changing the negotiated ACP capabilities. Restoring with the new runtime negotiates form support and loads the saved native state.
 
 Decisions are bound to the requesting principal, turn, generation, policy revision and operation digest. Bosca checks the policy revision, current group membership and any custom-setting permission both when accepting a decision and before delivering it to the harness. A replaced operation, expired request, changed authority or completed turn cannot reuse a decision. A disconnected Runner reconciles the same durable request; a stored decision remains in the audit record but is delivered as cancelled if its policy or authority changed.
 
@@ -840,10 +842,10 @@ native stdin to verify that backpressure cannot prevent deadline shutdown.
 
 Installed adapter negotiation can be checked without opening a provider session.
 In a temporary installation, copy the selected package/lock/compatibility files,
-run `npm ci --omit=dev --no-audit --no-fund`, and apply
-`codex-acp-mcp-approval.patch` to `node_modules/@agentclientprotocol/codex-acp`
-for the Codex installation, as the image build does. Then run from the workspace
-root:
+run `npm ci --omit=dev --no-audit --no-fund`, and apply the runtime's
+`codex-acp-mcp-approval.patch` and `codex-acp-async-questions.patch`
+to `node_modules/@agentclientprotocol/codex-acp` for the Codex installation.
+Run the check from the workspace root.
 
 ```sh
 node ai/kit/runtime/tests/check_adapter.mjs /absolute/path/to/installation

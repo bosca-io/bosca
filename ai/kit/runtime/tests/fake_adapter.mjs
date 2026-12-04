@@ -49,6 +49,17 @@ async function prompt(request, current) {
         sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(600) } } } });
       await delay(60000, null, { signal });
     }
+    if (text === 'async-question') {
+      emit({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'native-test', update: {
+        sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' },
+        _meta: { boscaAsyncQuestion: { itemId: 'async-1', questions: [
+          { title: 'Create the proposed document?', options: ['Confirm', 'Cancel'] }
+        ] } },
+      } } });
+    }
+    if (text.startsWith('<send_user_message_question_reply>')) {
+      save('async-question-reply.json', JSON.stringify(JSON.parse(text.split('\n')[1])));
+    }
     if (text === 'form') {
       if (!forms) throw new Error('Client did not advertise form elicitation');
       const response = new Promise(resolve => callbacks.set('form-1', resolve));

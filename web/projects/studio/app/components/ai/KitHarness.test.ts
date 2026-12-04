@@ -430,6 +430,39 @@ describe('Harness conversation', () => {
     wrapper.unmount()
   })
 
+  it('keeps an async question available after the turn ends and accepts suggested or typed answers', async () => {
+    const field = '["request_user_input_async","native-1",0]'
+    const approval = { id: 'question', expires: 'later', request: {
+      form: { message: '', asynchronous: true, requestedSchema: {
+        required: [field], properties: { [field]: {
+          type: 'string' as const, title: 'Create the proposed draft?', suggestions: ['Confirm', 'Cancel'],
+        } },
+      } },
+      permissions: [
+        { optionId: 'accept', name: 'Submit', kind: 'allow_once' },
+        { optionId: 'cancel', name: 'Dismiss', kind: 'reject_once' },
+      ],
+    } }
+    const wrapper = mount(KitHarnessControls, {
+      props: { approvals: [approval], processing: true, busy: false, state: { state: 'BUSY', cancellationRequested: false } },
+      global: { stubs: { Button } },
+    })
+    await wrapper.vm.$nextTick()
+    const dialog = wrapper.get('dialog')
+    expect(dialog.element.open).toBe(true)
+    expect(dialog.get('label').text()).toBe('Create the proposed draft?')
+    expect(wrapper.find('.harness-spinner').exists()).toBe(true)
+    await wrapper.setProps({ processing: false, state: { state: 'READY', cancellationRequested: false } })
+    expect(dialog.element.open).toBe(true)
+    expect(wrapper.text()).not.toContain('Waiting for your decision')
+    await dialog.findAll('button').find(button => button.text() === 'Confirm')!.trigger('click')
+    expect(dialog.get('input').element.value).toBe('Confirm')
+    await dialog.get('input').setValue('Wait until tomorrow')
+    await dialog.get('form').trigger('submit')
+    expect(wrapper.emitted('decide')).toEqual([['question', 'accept', { [field]: 'Wait until tomorrow' }]])
+    wrapper.unmount()
+  })
+
   it('offers the native permission options and disables decisions while stopping', async () => {
     const composer = document.createElement('div')
     vi.spyOn(composer, 'getBoundingClientRect').mockReturnValue(new DOMRect(120, 560, 620, 140))

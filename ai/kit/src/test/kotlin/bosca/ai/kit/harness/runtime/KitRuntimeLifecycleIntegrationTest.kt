@@ -946,6 +946,35 @@ class KitRuntimeLifecycleIntegrationTest {
 
             }
             checkRecovery()
+            suspend fun checkAsyncQuestion() {
+                send("async-question")
+                drive()
+                val question = pendingApproval()
+                val field = """["request_user_input_async","async-1",0]"""
+                val nativeId = withConnectionManager {
+                    assertEquals(KitRuntimeTurnStatus.COMPLETED, repository.turn(question.turnId)?.status)
+                    assertEquals(KitRuntimeSessionState.READY, service.state(sessionId)?.state)
+                    val current = assertNotNull(repository.get(sessionId))
+                    service.retire(sessionId)
+                    current.nativeSessionId
+                }
+                drive()
+                withConnectionManager {
+                    assertEquals(KitRuntimeSessionState.STOPPED, service.state(sessionId)?.state)
+                    assertEquals(question.id, service.approvals(sessionId).single().id)
+                    service.decide(auth, sessionId, question.id, "accept", buildJsonObject { put(field, "Confirm") })
+                    assertTrue(service.approvals(sessionId).isEmpty())
+                    assertFailsWith<IllegalStateException> {
+                        service.decide(auth, sessionId, question.id, "accept", buildJsonObject { put(field, "Confirm") })
+                    }
+                }
+                drive()
+                val reply = json.parseToJsonElement(Files.readString(root.resolve("harness/async-question-reply.json"))).jsonArray
+                assertEquals(field, reply.single().jsonObject.getValue("questionItemId").jsonPrimitive.content)
+                assertEquals("Confirm", reply.single().jsonObject.getValue("answer").jsonPrimitive.content)
+                withConnectionManager { assertEquals(nativeId, repository.get(sessionId)?.nativeSessionId) }
+            }
+            if (family == "codex") checkAsyncQuestion()
             suspend fun checkPolicyChanges() = coroutineScope {
                 // A pending profile change cannot rewrite an active turn's snapshot.
                 grants = listOf(ConfigurationPermission(configuration.id, PermissionAction.EXECUTE, group.id))

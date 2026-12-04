@@ -65,7 +65,7 @@ function submit() {
 
 <template>
   <form class="kit-question" @submit.prevent="submit">
-    <p class="kit-question-message">{{ form.message }}</p>
+    <p v-if="form.message" class="kit-question-message">{{ form.message }}</p>
     <strong v-if="schema.title">{{ schema.title }}</strong>
     <p v-if="schema.description">{{ schema.description }}</p>
     <div v-for="{ name, field, id, required, choices } in fields" :key="name" class="kit-question-field">
@@ -100,8 +100,19 @@ function submit() {
           <option value="false" :selected="answers.get(name) === false">No</option>
         </template>
       </select>
+      <div v-if="field.suggestions?.length" class="kit-question-suggestions">
+        <Button
+          v-for="suggestion in field.suggestions"
+          :key="suggestion"
+          size="sm"
+          type="button"
+          :aria-pressed="answers.get(name) === suggestion"
+          :disabled="busy"
+          @click="answers.set(name, suggestion)"
+        >{{ suggestion }}</Button>
+      </div>
       <input
-        v-else
+        v-if="!choices && field.type !== 'boolean'"
         :id="id"
         :aria-describedby="field.description ? `${id}-description` : undefined"
         :type="inputType(field)"
@@ -138,7 +149,7 @@ function submit() {
 .kit-question p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .kit-question-message { font-weight: 500; }
 .kit-question-field { margin-top: 4px; min-width: 0; }
-.kit-question-field label { font-weight: 600; overflow-wrap: anywhere; }
+.kit-question-field label { font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
 .kit-question-field input, .kit-question-field select {
   width: 100%;
   box-sizing: border-box;
@@ -149,5 +160,5 @@ function submit() {
   border-radius: var(--r-sm);
   font: inherit;
 }
-.kit-question-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.kit-question-suggestions, .kit-question-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 </style>

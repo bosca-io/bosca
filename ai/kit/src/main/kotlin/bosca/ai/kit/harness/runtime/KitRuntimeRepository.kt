@@ -70,16 +70,22 @@ interface KitRuntimeRepository {
     @Query("select exists(select 1 from kit.runtime_turn where session_id=:sessionId and status <> 'queued')")
     suspend fun hasNativeTurns(sessionId: UUID): Boolean
 
-    /** Terminal turns cannot leave an approval that inhibits later idle archival. */
-    @Query("update kit.runtime_approval set decision='cancelled' where turn_id=:turnId and decision is null")
-    suspend fun closeApprovals(turnId: UUID)
+    /** Closes pending decisions for a turn. A successful turn can leave async questions open. */
+    @Query("""update kit.runtime_approval set decision='cancelled' where turn_id=:turnId and decision is null
+        and (not :keepAsync or request->'codexQuestionItemId' is null)""")
+    suspend fun closeApprovals(turnId: UUID, keepAsync: Boolean = false)
+
+    /** Only decisions that hold the current native turn open prevent idle archival. */
+    @Query("select exists(select 1 from kit.runtime_approval where session_id=:sessionId and decision is null and request->'codexQuestionItemId' is null)")
+    suspend fun hasBlockingApprovals(sessionId: UUID): Boolean
 
     /** Saves an approval once per native permission request. */
     @Query("insert into kit.runtime_approval (id, session_id, turn_id, request_id, request, expires, created) values (:id,:sessionId,:turnId,:requestId,:request,:expires,:created) on conflict (turn_id,request_id) do nothing")
     suspend fun addApproval(approval: bosca.ai.kit.harness.KitRuntimeApproval)
 
     /** Reads pending approval decisions separately from idle activity. */
-    @Query("select * from kit.runtime_approval where session_id=:sessionId and decision is null order by expires")
+    @Query("""select * from kit.runtime_approval where session_id=:sessionId and decision is null
+        and (request->'codexQuestionItemId' is null or expires>now()) order by (request->'codexQuestionItemId' is not null), expires""")
     suspend fun approvals(sessionId: UUID): List<bosca.ai.kit.harness.KitRuntimeApproval>
 
     /** Reads one durable native request including its eventual decision. */

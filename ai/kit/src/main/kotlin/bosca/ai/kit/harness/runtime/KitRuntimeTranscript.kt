@@ -31,7 +31,10 @@ internal class KitRuntimeTranscript(
     fun accept(update: SessionUpdate) {
         when (update) {
             is SessionUpdate.AgentMessageChunk -> when (val block = update.content) {
-                is ContentBlock.Text -> text.append(block.text)
+                is ContentBlock.Text -> {
+                    if (block.text.isEmpty()) return
+                    text.append(block.text)
+                }
                 else -> content.add(json.encodeToJsonElement(ContentBlock.serializer(), block))
             }
             is SessionUpdate.ToolCall, is SessionUpdate.ToolCallUpdate -> {

@@ -553,6 +553,24 @@ class HarnessRuntimeTest {
         }
     }
 
+    @Test fun `async question notification is delivered and journaled without blocking the native turn`() = runBlocking {
+        val turn = Uuid.random().toString()
+        socket { socket, messages ->
+            send(socket, "session/new", buildJsonObject {})
+            response(messages)
+            send(socket, "session/prompt", prompt(turn, "async-question"))
+            val events = response(messages)
+            val question = events.first().getValue("params").jsonObject.getValue("update").jsonObject
+                .getValue("_meta").jsonObject.getValue("boscaAsyncQuestion").jsonObject
+            assertEquals("async-1", question.string("itemId"))
+            assertEquals("end_turn", events.last().getValue("result").jsonObject.string("stopReason"))
+            val receipt = assertNotNull(runtime.turn(turn))
+            assertTrue(receipt.complete)
+            assertEquals(events.first(), receipt.messages.first())
+            assertEquals(0, runtime.status().pendingPermissions)
+        }
+    }
+
     @Test fun `finished turn with unfinished tool updates leaves the warm session usable`() = runBlocking {
         socket { socket, messages ->
             send(socket, "session/new", buildJsonObject {}); response(messages)

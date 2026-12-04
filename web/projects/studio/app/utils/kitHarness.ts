@@ -19,6 +19,7 @@ export interface HarnessFormField {
   description?: string
   format?: 'email' | 'uri' | 'date' | 'date-time'
   default?: HarnessFormValue
+  suggestions?: string[]
   enum?: string[]
   oneOf?: HarnessFormOption[]
   items?: { enum?: string[]; anyOf?: HarnessFormOption[] }
@@ -32,6 +33,7 @@ export interface HarnessFormField {
 
 export interface HarnessForm {
   message: string
+  asynchronous?: boolean
   requestedSchema: {
     title?: string
     description?: string

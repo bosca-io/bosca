@@ -401,7 +401,7 @@ const shouldPoll = computed(() => {
   const state = session.value?.harnessState
   return turnPending.value || Boolean(state?.cancellationRequested)
     || ['STARTING', 'RESUMING', 'READY', 'BUSY', 'WAITING_FOR_APPROVAL', 'STOPPING'].includes(state?.state ?? '')
-    || (state?.state === 'STOPPED' && Boolean(state.failure))
+    || (state?.state === 'STOPPED' && Boolean(state.failure || session.value?.harnessApprovals?.length))
 })
 
 function updatePolling(active: boolean) {
@@ -632,7 +632,7 @@ onUnmounted(() => {
             :accent="accent"
             @click="router.push('/ai/chat')">New Chat</Button>
           <Button
-            v-if="session?.harnessState?.state === 'READY' && !session.harnessState.cancellationRequested && !turnPending && !session.harnessApprovals?.length"
+            v-if="session?.harnessState?.state === 'READY' && !session.harnessState.cancellationRequested && !turnPending && !session.harnessApprovals?.some(approval => !approval.request.form?.asynchronous)"
             size="sm"
             icon="archive"
             :disabled="controlling"
