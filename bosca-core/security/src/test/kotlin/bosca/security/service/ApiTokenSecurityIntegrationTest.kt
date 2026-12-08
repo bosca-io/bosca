@@ -47,10 +47,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
+import java.time.OffsetDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /** Real PostgreSQL repositories and two Redis-backed request-cache clients exercise account invalidation. */
 class ApiTokenSecurityIntegrationTest {
@@ -115,9 +118,22 @@ class ApiTokenSecurityIntegrationTest {
                 principal
             } }
             val created = request(0) { tokens[0].createToken(principal.id, ApiTokenInput("read only", scopes = listOf("content:view")), principal.id) }
+            val managed = request(0) {
+                tokens[0].createEphemeralToken(principal.id,
+                    ApiTokenInput("Kit runtime", scopes = listOf("content:view"), allowedGroups = emptyList(),
+                        expiresAt = OffsetDateTime.now().plusHours(1).toString()),
+                    principal.id, sessionBound = true, allowSchemaIntrospection = true)
+            }
             for (node in 0..1) {
                 val authenticated = request(node) { tokens[node].authenticate(created.rawToken, null) }
                 assertEquals(principal.id, authenticated.id)
+                assertFalse(authenticated.allowSchemaIntrospection)
+                repeat(2) {
+                    val runtime = request(node) { tokens[node].authenticate(managed.rawToken, null) }
+                    assertTrue(runtime.allowSchemaIntrospection)
+                    assertEquals(setOf("content:view"), runtime.scopes)
+                    assertFalse(runtime.hasGroup("administrators"))
+                }
                 val authentication = mockk<AuthenticationContext>()
                 coEvery { authentication.principal() } returns authenticated
                 assertFailsWith<SecurityException> {
@@ -135,6 +151,9 @@ class ApiTokenSecurityIntegrationTest {
             assertNotNull(request(1) { second.getPrincipalById(principal.id) }?.deletedAt)
             for (node in 0..1) assertFailsWith<SecurityException> {
                 request(node) { tokens[node].authenticate(created.rawToken, null) }
+            }
+            for (node in 0..1) assertFailsWith<SecurityException> {
+                request(node) { tokens[node].authenticate(managed.rawToken, null) }
             }
             val cold = ApiTokenServiceImpl(credentials, second, evaluator, pubsub)
             assertFailsWith<SecurityException> { request(1) { cold.authenticate(created.rawToken, null) } }

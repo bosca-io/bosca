@@ -403,7 +403,8 @@ the same authenticated transport as the domain tools. Use the domain tool when
 it covers the task. For other operations, `roots` lists root fields, `search`
 finds type/field names and descriptions with offset pagination, and `type`
 returns the selected type's fields, arguments, wrappers, input defaults, enum
-values and interfaces. Discovery follows the server's existing introspection
+values and interfaces. Managed Kit runtime credentials can discover the schema even
+when introspection is disabled. Other callers follow the ordinary introspection
 policy: it must be enabled, and production callers need administrator membership.
 A denied discovery request reports the error without substituting a local schema.
 

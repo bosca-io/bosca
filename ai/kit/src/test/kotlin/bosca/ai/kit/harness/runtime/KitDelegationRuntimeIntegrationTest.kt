@@ -50,7 +50,7 @@ class KitDelegationRuntimeIntegrationTest {
                     f.profile = f.profile.copy(versions = versions("codex"), authenticationMethod = null)
                     f.childProfile = f.profile.copy(profile = "claude", versions = versions("claude"))
                     f.initialize()
-                    coEvery { f.tokens.createEphemeralToken(f.principalId, any(), f.principalId, true) } answers {
+                    coEvery { f.tokens.createEphemeralToken(f.principalId, any(), f.principalId, true, true) } answers {
                         val id = credentials.incrementAndGet()
                         ApiTokenCreationResult(PrincipalCredential(id, f.principalId, CredentialType.API_TOKEN, JsonObject(emptyMap())), "fixture-scoped-$id")
                     }

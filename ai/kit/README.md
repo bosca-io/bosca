@@ -78,9 +78,13 @@ Studio editors; rendering does not fetch a resource. Ordinary MCP images and
 resources retain their typed content in both live and recovered turn snapshots.
 
 `bosca_graphql` restores generic live-schema discovery and caller-authorized
-query/mutation execution through the CLI's existing HTTP transport. Roots, type
-details and paginated schema search respect the server's introspection policy;
-production discovery requires administrator membership. Execution preserves
+query/mutation execution through the CLI's existing HTTP transport. Kit's built-in
+instructions direct it to inspect the live schema before executing any GraphQL
+operation not covered by a dedicated Bosca tool. Roots, type
+details and paginated schema search use an explicit capability on the managed
+runtime's expiring API token, even when ordinary introspection is disabled.
+Existing warm runtimes gain this capability when replaced by a generation with a
+new credential. Other callers still follow the ordinary introspection policy. Execution preserves
 variables, operation selection, data and error messages, including partial data.
 The standard embedded JSON result renders in Studio's read-only JSON viewer.
 MCP cancellation interrupts the matching network request without repeating it or

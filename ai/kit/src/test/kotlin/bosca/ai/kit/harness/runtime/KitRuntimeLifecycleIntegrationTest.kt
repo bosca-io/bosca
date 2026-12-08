@@ -235,7 +235,7 @@ class KitRuntimeLifecycleIntegrationTest {
             stored.remove(firstArg())
             Unit
         }
-        coEvery { tokens.createEphemeralToken(principalId, any(), principalId, true) } answers {
+        coEvery { tokens.createEphemeralToken(principalId, any(), principalId, true, true) } answers {
             issued++
             assertEquals(listOf("content:view", "git:read"), secondArg<ApiTokenInput>().scopes)
             val credential = PrincipalCredential(issued, principalId, CredentialType.API_TOKEN, JsonObject(emptyMap()))

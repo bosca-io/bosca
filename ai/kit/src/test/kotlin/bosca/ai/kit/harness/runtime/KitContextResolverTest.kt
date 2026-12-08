@@ -77,6 +77,18 @@ class KitContextResolverTest {
         chat = chat.copy(state = buildJsonObject { putJsonArray("attachments") { ids.forEach { add(it.toString()) } } })
     }
 
+    @Test fun `built-in and configured instructions direct Kit to discover the live GraphQL schema before execution`() = runTest {
+        val guidance = "use bosca_graphql to inspect the live schema (roots or search, then type) before executing a query or mutation"
+        assertContains(resolver.resolve(session).instructions, guidance)
+
+        val agent = Agent(UUID.random(), "kit", "Kit", "", UUID.random(), UUID.random())
+        coEvery { agents.getByKey("kit") } returns agent
+        coEvery { prompts.get(agent.promptId) } returns Prompt(agent.promptId, "kit", "Kit", "", "Managed guidance", "", "text", "text", null)
+        val configured = resolver.resolve(session).instructions
+        assertContains(configured, guidance)
+        assertContains(configured, "Managed guidance")
+    }
+
     @Test fun `saved memory revisions and tool reads invalidate native context without reintroducing removed bodies`() = runTest {
         val id = UUID.random()
         var memory: bosca.ai.memory.Memory? = bosca.ai.memory.Memory(id, 1, "first", "Use concise answers",
