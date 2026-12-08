@@ -74,6 +74,8 @@ interface ApiTokenService : Service {
      * @param createdBy the principal recorded as creating the token
      * @param sessionBound whether the token is retired with one runtime session, so durable work it
      *   started keeps the authority captured at submission after the token is revoked, expires or is deleted
+     * @param allowSchemaIntrospection whether this managed credential may discover the GraphQL schema
+     *   independently of the ordinary introspection policy
      * @return the persisted credential and one-time raw token
      */
     suspend fun createEphemeralToken(
@@ -81,6 +83,7 @@ interface ApiTokenService : Service {
         input: ApiTokenInput,
         createdBy: UUID,
         sessionBound: Boolean = false,
+        allowSchemaIntrospection: Boolean = false,
     ): ApiTokenCreationResult
 
     /**

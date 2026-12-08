@@ -178,7 +178,9 @@ abstract class GraphQLService(
         scope: CoroutineScope,
         call: ServerCall? = null,
     ): RequestContext {
-        val isAdmin = authentication.principal()?.hasGroup("administrators") ?: false
+        val principal = authentication.principal()
+        val isAdmin = principal?.hasGroup("administrators") ?: false
+        val managedIntrospection = principal?.allowSchemaIntrospection == true
         val context = buildMap<String, Any?> {
             put("application", requestApplication)
             put("coroutineScope", scope)
@@ -187,7 +189,7 @@ abstract class GraphQLService(
         }
         return RequestContext(
             GraphQLContext(context),
-            introspectionEnabled && (requestApplication.developmentMode || isAdmin),
+            managedIntrospection || (introspectionEnabled && (requestApplication.developmentMode || isAdmin)),
         )
     }
 

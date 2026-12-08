@@ -14,6 +14,7 @@ import bosca.graphql.persistedqueries.PersistedQuery
 import bosca.graphql.persistedqueries.PersistedQueryRepository
 import bosca.graphql.server.RuntimeWiringBuilder
 import bosca.observability.ErrorCapture
+import bosca.security.model.AuthenticatedPrincipal
 import bosca.security.model.Group
 import bosca.security.model.GroupType
 import bosca.security.model.Principal
@@ -290,5 +291,39 @@ class GraphQLServiceExecutionTest {
         assertFalse(
             "errors" in service.post(developmentCall, query).asJsonElement().jsonObject,
         )
+    }
+
+    @Test
+    @OptIn(bosca.core.annotations.Internal::class)
+    fun `only explicitly authorized managed credentials can introspect when disabled`() = runTest {
+        val service = ExecutionGraphQLService(introspectionEnabled = false)
+        val schemaQuery = GraphQLRequest(query = "{ __schema { queryType { name } } }")
+        val typeQuery = GraphQLRequest(query = """{ __type(name: "Query") { name } }""")
+        val principal = Principal(anonymous = false)
+        val administrator = ImpersonatedAuthenticationContext(
+            principal, listOf(Group(name = "administrators", description = "", type = GroupType.SYSTEM)),
+        )
+        val ordinaryUser = ImpersonatedAuthenticationContext(principal, emptyList())
+        val ordinaryToken = AuthenticatedPrincipal(principal, emptyList())
+        val managedToken = object : AuthenticatedPrincipal(principal, emptyList()) {
+            override val allowSchemaIntrospection = true
+        }
+        fun authenticatedCall(token: AuthenticatedPrincipal): ServerCall =
+            call().apply { authenticationContext.principal("api_token", token) }
+
+        assertFalse(service.isIntrospectionEnabled())
+        for (request in listOf(schemaQuery, typeQuery)) {
+            for (authentication in listOf(AuthenticationContext(null, null), administrator, ordinaryUser)) {
+                assertContains(service.execute(authentication, request).jsonObject.getValue("errors").toString(), "Introspection is disabled")
+            }
+            assertContains(service.post(authenticatedCall(ordinaryToken), request).asJsonElement().jsonObject
+                .getValue("errors").toString(), "Introspection is disabled")
+            val result = service.post(authenticatedCall(managedToken), request).asJsonElement().jsonObject
+            assertFalse("errors" in result, result.toString())
+        }
+        assertTrue("errors" in service.post(call(application(development = true)), schemaQuery).asJsonElement().jsonObject)
+        assertEquals("ok", value(service.post(authenticatedCall(managedToken), GraphQLRequest(query = "{ echo }")).asJsonElement().jsonObject))
+        // The permission is decided per request even after a successful introspection of the same document.
+        assertTrue("errors" in service.post(authenticatedCall(ordinaryToken), schemaQuery).asJsonElement().jsonObject)
     }
 }

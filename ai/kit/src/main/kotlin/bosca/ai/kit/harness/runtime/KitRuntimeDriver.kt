@@ -455,7 +455,8 @@ class KitRuntimeDriver(
                 val expires = minOf(issued.plusSeconds(config.credentialLifetimeSeconds), childDeadline ?: issued.plusSeconds(config.credentialLifetimeSeconds))
                 val apiToken = telemetry.observe(CREDENTIAL_ISSUE, locked) { tokens.createEphemeralToken(locked.principalId,
                     ApiTokenInput("Kit ${locked.sessionId} generation ${locked.generation}", scopes = authority.scopes,
-                        allowedGroups = authority.groups, expiresAt = expires.toString()), locked.principalId, sessionBound = true) }
+                        allowedGroups = authority.groups, expiresAt = expires.toString()), locked.principalId,
+                    sessionBound = true, allowSchemaIntrospection = true) }
                 val controlToken = randomToken()
                 val values = mapOf("BOSCA_TOKEN" to apiToken.rawToken, "BOSCA_RUNTIME_TOKEN" to controlToken,
                     "BOSCA_RUNTIME_EXPIRES" to minOf(issued.plusSeconds(config.hardRuntimeSeconds), expires).toEpochSecond().toString()) +

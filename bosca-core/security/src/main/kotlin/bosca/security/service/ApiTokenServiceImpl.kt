@@ -131,6 +131,7 @@ class ApiTokenServiceImpl(
         input: ApiTokenInput,
         createdBy: UUID,
         sessionBound: Boolean,
+        allowSchemaIntrospection: Boolean,
     ): ApiTokenCreationResult {
         require(input.expiresAt != null) { "ephemeral token expiration is required" }
         return createToken(
@@ -140,6 +141,7 @@ class ApiTokenServiceImpl(
             enforcePrincipalScopeGrant = false,
             enforcePersonalTokenLimit = false,
             sessionBound = sessionBound,
+            allowSchemaIntrospection = allowSchemaIntrospection,
         )
     }
 
@@ -150,6 +152,7 @@ class ApiTokenServiceImpl(
         enforcePrincipalScopeGrant: Boolean,
         enforcePersonalTokenLimit: Boolean,
         sessionBound: Boolean = false,
+        allowSchemaIntrospection: Boolean = false,
     ): ApiTokenCreationResult {
         val description = input.description
         require(input.name.isNotBlank()) { "token name must not be blank" }
@@ -198,6 +201,7 @@ class ApiTokenServiceImpl(
             expiresAt = input.expiresAt,
             createdBy = createdBy.toString(),
             sessionBound = sessionBound,
+            allowSchemaIntrospection = allowSchemaIntrospection,
         )
 
         val credential = PrincipalCredential(principal = principalId, attributes = attributes)
@@ -238,6 +242,7 @@ class ApiTokenServiceImpl(
                 allowedGroupIds = cached.allowedGroupIds,
                 credentialId = cached.credential.id,
                 sessionBoundCredential = cached.attrs.sessionBound,
+                allowSchemaIntrospection = cached.attrs.allowSchemaIntrospection,
             )
         }
 
@@ -276,6 +281,7 @@ class ApiTokenServiceImpl(
             allowedGroupIds = allowedGroupIds,
             credentialId = credential.id,
             sessionBoundCredential = attrs.sessionBound,
+            allowSchemaIntrospection = attrs.allowSchemaIntrospection,
         )
     }
 

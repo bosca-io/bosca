@@ -24,6 +24,7 @@ import bosca.serialization.UUID
  * @param credentialId the `principal_credentials.id` of the API token credential, used for audit trails
  * @param sessionBoundCredential whether the credential is retired with one runtime session, so durable
  *   work it started keeps its captured authority after the credential is gone
+ * @param allowSchemaIntrospection whether the authenticated managed credential may discover the GraphQL schema
  */
 class ScopedAuthenticatedPrincipal(
     principal: Principal,
@@ -32,6 +33,7 @@ class ScopedAuthenticatedPrincipal(
     allowedGroupIds: Set<UUID>?,
     val credentialId: Long,
     val sessionBoundCredential: Boolean = false,
+    override val allowSchemaIntrospection: Boolean = false,
 ) : AuthenticatedPrincipal(
     principal,
     if (allowedGroupIds != null) allGroups.filter { it.id in allowedGroupIds } else allGroups

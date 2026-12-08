@@ -182,6 +182,9 @@ data class ApiTokenCredentialAttributes(
      */
     @SerialName("session_bound")
     val sessionBound: Boolean = false,
+    /** Server-issued schema discovery capability for a managed workload. */
+    @SerialName("allow_schema_introspection")
+    val allowSchemaIntrospection: Boolean = false,
 ) : CredentialAttributes {
 
     @Transient

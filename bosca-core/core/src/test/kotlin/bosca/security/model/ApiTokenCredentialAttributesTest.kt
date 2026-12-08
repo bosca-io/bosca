@@ -4,7 +4,9 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ApiTokenCredentialAttributesTest {
 
@@ -72,6 +74,18 @@ class ApiTokenCredentialAttributesTest {
         assertNull(deserialized.allowedGroups)
         assertNull(deserialized.expiresAt)
         assertNull(deserialized.description)
+    }
+
+    @Test
+    fun `schema discovery capability defaults to false and survives credential serialization`() {
+        val ordinary = createAttributes()
+        val managed = ordinary.copy(allowSchemaIntrospection = true)
+        val restoredOrdinary = json.decodeFromString(ApiTokenCredentialAttributes.serializer(),
+            json.encodeToString(ApiTokenCredentialAttributes.serializer(), ordinary))
+        val restoredManaged = json.decodeFromString(ApiTokenCredentialAttributes.serializer(),
+            json.encodeToString(ApiTokenCredentialAttributes.serializer(), managed))
+        assertFalse(restoredOrdinary.allowSchemaIntrospection)
+        assertTrue(restoredManaged.allowSchemaIntrospection)
     }
 
     @Test

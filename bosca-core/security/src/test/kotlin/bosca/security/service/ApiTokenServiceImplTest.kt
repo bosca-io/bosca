@@ -245,6 +245,28 @@ class ApiTokenServiceImplTest {
         assertEquals(true, (credentialSlot.captured.attributes as ApiTokenCredentialAttributes).sessionBound)
     }
 
+    @Test
+    fun `schema discovery is granted only on explicit managed token issuance and preserved on authentication`() = runTest {
+        setupForCreate()
+        val principal = Principal(id = principalId, anonymous = false, verified = true)
+        coEvery { securityService.getPrincipalById(principalId) } returns principal
+        coEvery { credentialsRepository.updateLastUsed(any(), any(), any()) } returns Unit
+        val input = ApiTokenInput(name = "Kit workload", expiresAt = OffsetDateTime.now(ZoneOffset.UTC).plusHours(2).toString())
+        val ordinary = service.createToken(principalId, input, principalId)
+        val ephemeral = service.createEphemeralToken(principalId, input, principalId, sessionBound = true)
+        val managed = service.createEphemeralToken(principalId, input, principalId,
+            sessionBound = true, allowSchemaIntrospection = true)
+        for ((token, allowed) in listOf(ordinary to false, ephemeral to false, managed to true)) {
+            val attributes = token.credential.attributes as ApiTokenCredentialAttributes
+            assertEquals(allowed, attributes.allowSchemaIntrospection)
+            coEvery { credentialsRepository.getByIdentifier(attributes.identifier, CredentialType.API_TOKEN) } returns listOf(token.credential)
+            repeat(2) {
+                assertEquals(allowed, service.authenticate(token.rawToken, null).allowSchemaIntrospection)
+            }
+            coVerify(exactly = 1) { credentialsRepository.getByIdentifier(attributes.identifier, CredentialType.API_TOKEN) }
+        }
+    }
+
     // --- Token Authentication ---
 
     @Test

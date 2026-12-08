@@ -80,6 +80,9 @@ open class AuthenticatedPrincipal(
 
     val id get() = principal.id
 
+    /** Whether the authenticated credential has an explicit managed schema discovery grant. */
+    open val allowSchemaIntrospection: Boolean get() = false
+
     fun hasGroup(group: Group) = groups.contains(group)
 
     fun hasGroup(groupId: UUID) = groupIds.contains(groupId)
