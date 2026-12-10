@@ -199,7 +199,7 @@ const templateSteps = computed(() => {
 // ── Current page / active metadata ───────────────────────────────────────
 const currentPage = ref(1)
 const guideStep = ref<Record<string, unknown> | null>(null)
-const contentEditorRef = ref<{ documentName?: string; hasUnsavedChanges?: boolean; saving?: boolean; save?: () => Promise<boolean> } | null>(null)
+const contentEditorRef = ref<{ documentName?: string; hasUnsavedChanges?: boolean; needsSave?: boolean; saving?: boolean; save?: () => Promise<boolean> } | null>(null)
 const navPagesRef = ref<HTMLElement | null>(null)
 
 // For intro: guide metadata with document.template patched from guide.template
@@ -243,6 +243,7 @@ const documentName = computed(() => {
 })
 
 const hasUnsavedChanges = computed(() => contentEditorRef.value?.hasUnsavedChanges ?? false)
+const needsSave = computed(() => contentEditorRef.value?.needsSave ?? false)
 const saving = computed(() => contentEditorRef.value?.saving ?? false)
 
 // ── Navigation ───────────────────────────────────────────────────────────
@@ -412,7 +413,8 @@ async function onReady() {
   const m = activeMetadata.value
   if (!m) return
   try {
-    if (hasUnsavedChanges.value) await contentEditorRef.value?.save?.()
+    // The editor reports its own save failure; stop rather than act on stale content.
+    if (needsSave.value && !(await contentEditorRef.value?.save?.())) return
     await gqlMutation(setReadyGql, { id: m.id })
     toast.success('Marked ready')
     await refreshAll()
@@ -423,7 +425,8 @@ async function onPublish() {
   const m = activeMetadata.value
   if (!m) return
   try {
-    if (hasUnsavedChanges.value) await contentEditorRef.value?.save?.()
+    // Publishing fixes the slug, so the one generated from the title is saved first.
+    if (needsSave.value && !(await contentEditorRef.value?.save?.())) return
     await gqlMutation(transitionGql, { id: m.id, version: m.version, state: 'published', status: 'Admin Published' })
     toast.success('Published')
     await refreshAll()

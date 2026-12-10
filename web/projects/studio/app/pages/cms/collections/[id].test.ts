@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, defineComponent, h, Suspense, nextTick, onMounted } from 'vue'
+import { getOperationAST, type DocumentNode } from 'graphql'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import CollectionDetail from './[id].vue'
 
@@ -9,6 +10,8 @@ vi.mock('json-editor-vue', () => ({
 }))
 
 const mockMutation = vi.fn().mockResolvedValue({})
+const mockQuery = vi.fn().mockResolvedValue({})
+const mockToast = { success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }
 const mockRefresh = vi.fn().mockResolvedValue(undefined)
 const mockRefreshItems = vi.fn().mockResolvedValue(undefined)
 const mockRefreshState = vi.fn()
@@ -54,7 +57,7 @@ const templates = {
 const states = { all: [{ id: 'draft', name: 'Draft', description: '' }, { id: 'published', name: 'Published', description: '' }] }
 
 vi.stubGlobal('useGraphQL', () => ({
-  query: vi.fn().mockResolvedValue({}),
+  query: mockQuery,
   mutation: mockMutation,
   useAsyncQuery: (key: string) => {
     if (key.startsWith('collection-detail-')) {
@@ -81,6 +84,7 @@ vi.stubGlobal('useCurrentSubsystem', () => ({ accent: '#ff7ac6' }))
 vi.stubGlobal('buildBreadcrumb', (...args: string[]) => args)
 vi.stubGlobal('useCollectionSubscription', vi.fn())
 vi.stubGlobal('useUploader', () => ({}))
+vi.stubGlobal('useToast', () => mockToast)
 vi.stubGlobal('useWorkflowValidation', () => ({ canPublish: ref(false), validateBeforeTransition: vi.fn().mockResolvedValue(true) }))
 vi.stubGlobal('usePreviewableUrl', () => ({ canPreview: ref(false), load: vi.fn() }))
 
@@ -116,7 +120,11 @@ const stubs = {
   Button: { template: '<button class="mock-btn" @click="$emit(\'click\')"><slot /></button>', props: ['size', 'icon', 'primary', 'accent', 'disabled'], emits: ['click'] },
   Badge: { template: '<span class="mock-badge"><slot /></span>', props: ['color'] },
   Icon: { template: '<i />', props: ['name', 'size', 'color'] },
-  TextInput: { template: '<input class="mock-input" />', props: ['modelValue', 'placeholder', 'icon', 'disabled', 'size'] },
+  TextInput: {
+    template: '<input class="mock-input" :data-placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+    props: ['modelValue', 'placeholder', 'icon', 'disabled', 'size'],
+    emits: ['update:modelValue'],
+  },
   Select: {
     template: '<input class="mock-select" :data-placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
     props: ['modelValue', 'options', 'placeholder', 'size', 'accent', 'searchable', 'onSearch', 'icon'],
@@ -203,6 +211,10 @@ describe('Collection detail page', () => {
     editorMounts = 0
     collectionItems = []
     collection.ordering = []
+    collection.name = 'Anger'
+    collection.slug = 'anger'
+    workflow.state = 'published'
+    mockQuery.mockResolvedValue({})
   })
 
   it('offers metadata-page navigation in the overflow menu only for metadata items', async () => {
@@ -294,6 +306,85 @@ describe('Collection detail page', () => {
     expect(mockRefresh).toHaveBeenCalled()
     expect(editorMounts).toBe(1)
   })
+
+  describe('Slug', () => {
+    function savedSlugs() {
+      return mockMutation.mock.calls
+        .filter(([document]) => getOperationAST(document as DocumentNode)?.name?.value === 'SetCollectionSlug')
+        .map(([, vars]) => (vars as { slug: string }).slug)
+    }
+
+    async function rename(wrapper: VueWrapper, name: string) {
+      await wrapper.find('.mock-input[data-placeholder="Collection name"]').setValue(name)
+    }
+
+    function draft(name: string, slug: string) {
+      collection.name = name
+      collection.slug = slug
+      workflow.state = 'draft'
+      mockQuery.mockResolvedValue({ content: { slugAvailable: true } })
+    }
+
+    it('shows and saves a slug generated from the name of a new collection', async () => {
+      draft('New Collection', 'new-collection1795435590')
+      const wrapper = await mountPage()
+      expect(wrapper.find('.slug-value').text()).toBe('new-collection1795435590')
+
+      await rename(wrapper, 'Advent Readings')
+      expect(wrapper.find('.slug-value').text()).toBe('advent-readings')
+
+      await clickButton(wrapper, 'Save')
+      expect(savedSlugs()).toEqual(['advent-readings'])
+      expect(mockToast.success).toHaveBeenCalledWith('Collection saved')
+    })
+
+    it('keeps following the name while the collection is unpublished', async () => {
+      draft('Advent Readings', 'advent-readings')
+      const wrapper = await mountPage()
+      await rename(wrapper, 'Christmas Readings')
+      await clickButton(wrapper, 'Save')
+      expect(savedSlugs()).toEqual(['christmas-readings'])
+    })
+
+    it('replaces a placeholder slug left on an already named collection', async () => {
+      draft('Advent Readings', 'new-folder1795435590')
+      const wrapper = await mountPage()
+      expect(wrapper.find('.slug-value').text()).toBe('advent-readings')
+      await clickButton(wrapper, 'Save')
+      expect(savedSlugs()).toEqual(['advent-readings'])
+    })
+
+    it('leaves a chosen slug alone when the name changes', async () => {
+      draft('Advent Readings', 'advent')
+      const wrapper = await mountPage()
+      await rename(wrapper, 'Christmas Readings')
+      expect(wrapper.find('.slug-value').text()).toBe('advent')
+      await clickButton(wrapper, 'Save')
+      expect(savedSlugs()).toEqual([])
+    })
+
+    it('leaves the slug of a published collection alone', async () => {
+      const wrapper = await mountPage()
+      await rename(wrapper, 'Rage')
+      expect(wrapper.find('.slug-value').text()).toBe('anger')
+      await clickButton(wrapper, 'Save')
+      expect(savedSlugs()).toEqual([])
+    })
+
+    it('saves the collection and keeps its slug when the generated one is taken', async () => {
+      draft('New Collection', 'new-collection1795435590')
+      mockQuery.mockResolvedValue({ content: { slugAvailable: false } })
+      const wrapper = await mountPage()
+      await rename(wrapper, 'Advent Readings')
+      await clickButton(wrapper, 'Save')
+
+      expect(savedSlugs()).toEqual([])
+      expect(mockToast.success).not.toHaveBeenCalled()
+      expect(mockToast.warn).toHaveBeenCalledWith(expect.stringContaining('"advent-readings" is already in use'))
+      expect(mockRefresh).toHaveBeenCalled()
+    })
+  })
+
   describe('Ordering tab', () => {
     const NEWEST = { __typename: 'Ordering', field: null, location: 'ITEM', order: 'DESCENDING', path: ['published'], type: 'DATE_TIME' }
     const OLDEST = { ...NEWEST, order: 'ASCENDING' }
