@@ -62,8 +62,8 @@ const allTemplates = computed<TemplateRow[]>(() => [
 // Order is per template type, so rows can only be dragged on a single-type
 // tab. Dragging only rearranges the list; Save Changes writes each template's
 // position to its `sort` attribute. Switching tabs drops unsaved changes.
-// The New Document and New Guide menus and the Documents/Guides filter tabs
-// follow this order.
+// The New Document and New Guide menus and the Documents, Guides and
+// Collections filter tabs follow this order.
 const TYPE_TABS = ['All', 'Document', 'Data', 'Guide', 'Collection']
 const activeTab = ref('All')
 const canReorder = computed(() => activeTab.value !== 'All')

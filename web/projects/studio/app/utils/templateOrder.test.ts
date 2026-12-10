@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { compareTemplatesByOrder, sortFacetsByTemplateOrder, templateOrderByType, templateSortValue } from './templateOrder'
+import { compareTemplatesByOrder, facetsWithTemplate, sortFacetsByTemplateOrder, templateOrderByType, templateSortValue, templateTypes } from './templateOrder'
 
 const t = (name: string, sort?: unknown) => ({
   name,
@@ -64,5 +64,30 @@ describe('sortFacetsByTemplateOrder', () => {
     ]
     const order = new Map([['Article', 0], ['Talk', 1]])
     expect(sortFacetsByTemplateOrder(facets, order).map(f => f.value)).toEqual(['Article', 'Talk', 'Study', 'Other', 'Misc'])
+  })
+})
+
+describe('templateTypes', () => {
+  it('collects each template\'s default type and its name, ordered or not', () => {
+    const types = templateTypes([
+      { name: 'Featured', attributes: null, defaultAttributes: { type: 'Featured Collection' } },
+      { name: 'Author', attributes: { sort: 1 }, defaultAttributes: { type: 'Author' } },
+      { name: 'Sermon Shorts Suite', attributes: null, defaultAttributes: null },
+      { name: 'Untyped', attributes: null, defaultAttributes: { type: 7 } },
+    ])
+    expect([...types].sort()).toEqual(['Author', 'Featured', 'Featured Collection', 'Sermon Shorts Suite', 'Untyped'])
+  })
+})
+
+describe('facetsWithTemplate', () => {
+  it('keeps only the facets a template stands behind, in their incoming order', () => {
+    const facets = [
+      { value: 'Standard', count: 184 },
+      { value: 'Author', count: 151 },
+      { value: 'Collection', count: 11 },
+      { value: 'Home Page', count: 6 },
+    ]
+    const types = new Set(['Author', 'Home Page', 'Standard', 'Topic'])
+    expect(facetsWithTemplate(facets, types).map(f => f.value)).toEqual(['Standard', 'Author', 'Home Page'])
   })
 })

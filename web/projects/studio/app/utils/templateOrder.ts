@@ -68,3 +68,24 @@ export function sortFacetsByTemplateOrder<T extends { value: string }>(facets: T
     return 0
   })
 }
+
+/**
+ * Every `type` value that belongs to a template: the `type` in its default
+ * attributes and its name, the same match templateOrderByType uses. Lists
+ * keyed by type (e.g. the Collections filter tabs) use it to leave out types
+ * that have no template behind them.
+ */
+export function templateTypes(templates: TypedTemplate[]): Set<string> {
+  const types = new Set<string>()
+  for (const template of templates) {
+    const type = template.defaultAttributes?.type
+    if (typeof type === 'string' && type) types.add(type)
+    if (template.name) types.add(template.name)
+  }
+  return types
+}
+
+/** The facets whose type belongs to a template, in their incoming order. */
+export function facetsWithTemplate<T extends { value: string }>(facets: T[], types: Set<string>): T[] {
+  return facets.filter(f => types.has(f.value))
+}
