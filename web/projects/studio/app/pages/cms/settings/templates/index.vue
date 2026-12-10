@@ -2,7 +2,7 @@
 import gql from 'graphql-tag'
 import Sortable from 'sortablejs'
 import type { GlassTableColumn } from '@bosca/ui'
-import { compareTemplatesByOrder, templateSortValue, TEMPLATE_SORT_ATTRIBUTE } from '~/utils/templateOrder'
+import { compareTemplatesByOrder, isTemplateTabHidden, templateSortValue, TEMPLATE_SORT_ATTRIBUTE, TEMPLATE_TAB_HIDDEN_ATTRIBUTE } from '~/utils/templateOrder'
 
 const router = useRouter()
 const { accent } = useCurrentSubsystem()
@@ -26,8 +26,8 @@ const addTemplateGql = gql`
   }
 `
 
-const setTemplateSortGql = gql`
-  mutation SetTemplateSort($id: UUID!, $attributes: JSON!) {
+const setTemplateAttributesGql = gql`
+  mutation SetTemplateAttributes($id: UUID!, $attributes: JSON!) {
     content { metadata { mergeMetadataAttributes(id: $id, attributes: $attributes) } }
   }
 `
@@ -61,7 +61,8 @@ const allTemplates = computed<TemplateRow[]>(() => [
 // ── Type tabs + drag-and-drop order ─────────────────────────────────────────
 // Order is per template type, so rows can only be dragged on a single-type
 // tab. Dragging only rearranges the list; Save Changes writes each template's
-// position to its `sort` attribute. Switching tabs drops unsaved changes.
+// position to its `sort` attribute, along with any Filter Tab switches that
+// were flipped. Switching tabs drops unsaved changes.
 // The New Document and New Guide menus and the Documents, Guides and
 // Collections filter tabs follow this order.
 const TYPE_TABS = ['All', 'Document', 'Data', 'Guide', 'Collection']
@@ -80,8 +81,35 @@ watch(savedRows, (saved) => {
   rows.value = [...saved]
 }, { immediate: true })
 
-const isDirty = computed(() =>
+const orderDirty = computed(() =>
   canReorder.value && rows.value.some((row, i) => row.id !== savedRows.value[i]?.id))
+
+// ── Filter tab visibility ───────────────────────────────────────────────────
+// Each Document, Guide and Collection template gets a filter tab on its list
+// page. Flipping a switch only records the change here; Save Changes writes
+// it to the template's `tab.hidden` attribute.
+const FILTER_TAB_TYPES = new Set(['Document', 'Guide', 'Collection'])
+const pendingTabHidden = ref<Record<string, boolean>>({})
+
+function hasFilterTab(row: TemplateRow): boolean {
+  return FILTER_TAB_TYPES.has(row.type)
+}
+
+function isTabHidden(row: TemplateRow): boolean {
+  return pendingTabHidden.value[row.id] ?? isTemplateTabHidden(row)
+}
+
+function setTabShown(row: TemplateRow, shown: boolean) {
+  const others = Object.fromEntries(Object.entries(pendingTabHidden.value).filter(([id]) => id !== row.id))
+  // Flipping a switch back to its saved position is no longer a change.
+  pendingTabHidden.value = isTemplateTabHidden(row) === !shown ? others : { ...others, [row.id]: !shown }
+}
+
+watch(activeTab, () => {
+  pendingTabHidden.value = {}
+})
+
+const isDirty = computed(() => orderDirty.value || Object.keys(pendingTabHidden.value).length > 0)
 const saving = ref(false)
 
 const tableEl = ref<HTMLElement | null>(null)
@@ -99,18 +127,30 @@ function applyReorder(oldIndex: number, newIndex: number) {
 async function handleSave() {
   saving.value = true
   try {
-    // Number every row in this tab so the whole visible order is saved,
-    // including templates that had no position yet.
+    const saveOrder = orderDirty.value
     for (const [position, row] of rows.value.entries()) {
-      if (templateSortValue(row) === position) continue
-      await gqlMutation(setTemplateSortGql, { id: row.id, attributes: { [TEMPLATE_SORT_ATTRIBUTE]: position } })
+      const attributes: Record<string, unknown> = {}
+      // Number every row in this tab so the whole visible order is saved,
+      // including templates that had no position yet.
+      if (saveOrder && templateSortValue(row) !== position) attributes[TEMPLATE_SORT_ATTRIBUTE] = position
+      const hidden = pendingTabHidden.value[row.id]
+      if (hidden !== undefined) attributes[TEMPLATE_TAB_HIDDEN_ATTRIBUTE] = hidden
+      if (Object.keys(attributes).length === 0) continue
+      await gqlMutation(setTemplateAttributesGql, { id: row.id, attributes })
     }
-    toast.success('Template order saved')
+    toast.success('Template changes saved')
   } catch (e) {
-    toast.error((e instanceof Error && e.message) || 'Failed to save template order')
+    toast.error((e instanceof Error && e.message) || 'Failed to save template changes')
   } finally {
     saving.value = false
     await refresh()
+    // Whatever was written is now the saved state; keep only the switches
+    // that still differ from it (a save that failed part-way).
+    pendingTabHidden.value = Object.fromEntries(
+      allTemplates.value
+        .filter(row => pendingTabHidden.value[row.id] !== undefined && pendingTabHidden.value[row.id] !== isTemplateTabHidden(row))
+        .map(row => [row.id, pendingTabHidden.value[row.id]!]),
+    )
   }
 }
 
@@ -144,6 +184,7 @@ onBeforeUnmount(() => {
 const columns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'type', label: 'Type', width: '120px' },
+  { key: 'tab', label: 'Filter Tab', width: '110px' },
 ]
 
 const showCreate = ref(false)
@@ -230,7 +271,7 @@ async function handleCreate() {
             :accent="accent"
             @click="showCreate = true">New Template</Button>
         </template>
-        <template v-if="canReorder" #tab-actions>
+        <template #tab-actions>
           <Button
             primary
             size="sm"
@@ -266,6 +307,18 @@ async function handleCreate() {
             </div>
           </template>
           <template #col-type="{ row }"><Badge :color="accent">{{ row.type }}</Badge></template>
+          <template #col-tab="{ row }">
+            <span
+              v-if="hasFilterTab(row)"
+              class="template-tab-switch"
+              :title="isTabHidden(row) ? 'Hidden from the filter tabs' : 'Shown in the filter tabs'"
+              @click.stop>
+              <Switch
+                :model-value="!isTabHidden(row)"
+                :accent="accent"
+                @update:model-value="(shown: boolean) => setTabShown(row, shown)" />
+            </span>
+          </template>
         </GlassTable>
       </div>
     </SectionCard>
@@ -317,4 +370,5 @@ async function handleCreate() {
 .template-drag-handle:hover { background: var(--bg-3); }
 .template-drag-handle:active { cursor: grabbing; }
 .templates-table-wrap :deep(.gt-row--ghost) { opacity: 0.4; }
+.template-tab-switch { display: inline-flex; }
 </style>

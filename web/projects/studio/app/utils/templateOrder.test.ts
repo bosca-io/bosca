@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { compareTemplatesByOrder, facetsWithTemplate, sortFacetsByTemplateOrder, templateOrderByType, templateSortValue, templateTypes } from './templateOrder'
+import { compareTemplatesByOrder, facetsWithTemplate, hiddenTabTypes, isTemplateTabHidden, sortFacetsByTemplateOrder, templateOrderByType, templateSortValue, templateTypes } from './templateOrder'
 
 const t = (name: string, sort?: unknown) => ({
   name,
@@ -89,5 +89,37 @@ describe('facetsWithTemplate', () => {
     ]
     const types = new Set(['Author', 'Home Page', 'Standard', 'Topic'])
     expect(facetsWithTemplate(facets, types).map(f => f.value)).toEqual(['Standard', 'Author', 'Home Page'])
+  })
+})
+
+describe('isTemplateTabHidden', () => {
+  it('is hidden only when the attribute is exactly true', () => {
+    expect(isTemplateTabHidden({ name: 'A', attributes: { 'tab.hidden': true } })).toBe(true)
+    expect(isTemplateTabHidden({ name: 'A', attributes: { 'tab.hidden': false } })).toBe(false)
+    expect(isTemplateTabHidden({ name: 'A', attributes: { 'tab.hidden': 'true' } })).toBe(false)
+    expect(isTemplateTabHidden({ name: 'A', attributes: { sort: 1 } })).toBe(false)
+    expect(isTemplateTabHidden({ name: 'A', attributes: null })).toBe(false)
+  })
+})
+
+describe('hiddenTabTypes', () => {
+  it('hides a hidden template\'s default type and name', () => {
+    const hidden = hiddenTabTypes([
+      { name: 'Featured', attributes: { 'tab.hidden': true }, defaultAttributes: { type: 'Featured Collection' } },
+      { name: 'Author', attributes: null, defaultAttributes: { type: 'Author' } },
+    ])
+    expect([...hidden].sort()).toEqual(['Featured', 'Featured Collection'])
+  })
+
+  it('keeps a shared type visible while any of its templates is shown', () => {
+    const hidden = hiddenTabTypes([
+      { name: 'Pages', attributes: { 'tab.hidden': true }, defaultAttributes: { type: 'Standalone Page' } },
+      { name: 'Standalone Page', attributes: { sort: 2 }, defaultAttributes: { type: 'Standalone Page' } },
+    ])
+    expect([...hidden]).toEqual(['Pages'])
+  })
+
+  it('hides nothing when no template is switched off', () => {
+    expect(hiddenTabTypes([{ name: 'Talk', attributes: { sort: 0 }, defaultAttributes: { type: 'Talk' } }]).size).toBe(0)
   })
 })

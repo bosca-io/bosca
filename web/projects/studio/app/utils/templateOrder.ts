@@ -89,3 +89,25 @@ export function templateTypes(templates: TypedTemplate[]): Set<string> {
 export function facetsWithTemplate<T extends { value: string }>(facets: T[], types: Set<string>): T[] {
   return facets.filter(f => types.has(f.value))
 }
+
+/**
+ * Template attribute that keeps a template's type out of the filter tabs on
+ * the Documents, Guides and Collections lists. Set by the Filter Tab switch on
+ * Settings → Templates; a template without it is shown.
+ */
+export const TEMPLATE_TAB_HIDDEN_ATTRIBUTE = 'tab.hidden'
+
+/** Whether the template's filter tab has been switched off. */
+export function isTemplateTabHidden(template: OrderableTemplate): boolean {
+  return template.attributes?.[TEMPLATE_TAB_HIDDEN_ATTRIBUTE] === true
+}
+
+/**
+ * The types whose filter tab is switched off. A type shared by several
+ * templates keeps its tab while any one of them is still shown.
+ */
+export function hiddenTabTypes(templates: TypedTemplate[]): Set<string> {
+  const hidden = templateTypes(templates.filter(isTemplateTabHidden))
+  for (const type of templateTypes(templates.filter(t => !isTemplateTabHidden(t)))) hidden.delete(type)
+  return hidden
+}

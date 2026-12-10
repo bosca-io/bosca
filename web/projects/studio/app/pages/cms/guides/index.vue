@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import gql from 'graphql-tag'
 import type { GlassTableColumn, SelectOption , OverflowMenuItem  } from '@bosca/ui'
-import { sortFacetsByTemplateOrder, templateOrderByType } from '~/utils/templateOrder'
+import { hiddenTabTypes, sortFacetsByTemplateOrder, templateOrderByType } from '~/utils/templateOrder'
 
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, query: gqlQuery, mutation: gqlMutation } = useGraphQL()
@@ -77,6 +77,7 @@ async function loadFacets() {
 // Tabs follow the template order set on Settings → Templates; types with no
 // ordered template follow, most-used first.
 const typeOrder = ref<Map<string, number>>(new Map())
+const hiddenTypes = ref<Set<string>>(new Set())
 
 const templateOrderGql = gql`
   query GetGuideTemplateOrder {
@@ -89,11 +90,11 @@ async function loadTypeOrder() {
     const result = await gqlQuery<{
       content: { guideTemplates: { all: Array<{ defaultAttributes: Record<string, unknown> | null; metadata: { name: string; attributes: Record<string, unknown> | null } | null }> } }
     }>(templateOrderGql)
-    typeOrder.value = templateOrderByType(
-      result.content.guideTemplates.all
-        .filter(t => t.metadata != null)
-        .map(t => ({ name: t.metadata!.name, attributes: t.metadata!.attributes, defaultAttributes: t.defaultAttributes })),
-    )
+    const templates = result.content.guideTemplates.all
+      .filter(t => t.metadata != null)
+      .map(t => ({ name: t.metadata!.name, attributes: t.metadata!.attributes, defaultAttributes: t.defaultAttributes }))
+    typeOrder.value = templateOrderByType(templates)
+    hiddenTypes.value = hiddenTabTypes(templates)
   } catch (e) {
     console.error('Failed to load template order', e)
   }
@@ -113,7 +114,9 @@ function formatTypeName(raw: string): string {
 }
 
 const tabs = computed(() => {
-  const facetTabs = sortFacetsByTemplateOrder(typeFacets.value, typeOrder.value).map(f => formatTypeName(f.value))
+  // Templates whose Filter Tab switch is off on Settings → Templates get no tab.
+  const shownFacets = typeFacets.value.filter(f => !hiddenTypes.value.has(f.value))
+  const facetTabs = sortFacetsByTemplateOrder(shownFacets, typeOrder.value).map(f => formatTypeName(f.value))
   return ['All', ...facetTabs]
 })
 
