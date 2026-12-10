@@ -22,7 +22,7 @@ const draftCollection = {
 
 const stubs = {
   AttributesSidebar: {
-    template: '<div class="mock-sidebar" />',
+    template: '<div class="mock-sidebar"><slot name="status-start" /></div>',
     props: ['content', 'ydoc', 'editable', 'attributes', 'state', 'uploader', 'toolsEnabled', 'onRunTool', 'showSlug', 'emptyText'],
   },
   Switch: {
@@ -31,8 +31,9 @@ const stubs = {
   },
 }
 
-function mountEditor(extraProps: { state?: CollectionWorkflow | null; emptyText?: string } = {}) {
+function mountEditor(extraProps: { state?: CollectionWorkflow | null; emptyText?: string } = {}, slots: Record<string, string> = {}) {
   return mount(MetadataEditor, {
+    slots,
     props: {
       metadata: draftCollection,
       ydoc: fakeYdoc,
@@ -50,6 +51,24 @@ function sidebarProps(wrapper: VueWrapper) {
 }
 
 describe('MetadataEditor', () => {
+  it("passes the host page's status-row control to the sidebar, and keeps it in raw mode", async () => {
+    const wrapper = mountEditor({}, { 'status-start': '<button class="collapse" />' })
+    expect(wrapper.find('.mock-sidebar .collapse').exists()).toBe(true)
+    expect(wrapper.find('.metadata-editor-head').exists()).toBe(false)
+
+    await wrapper.get('.mock-switch').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.mock-sidebar').exists()).toBe(false)
+    expect(wrapper.find('.metadata-editor-head .collapse').exists()).toBe(true)
+  })
+
+  it('adds no row in raw mode when the host page supplies no control', async () => {
+    const wrapper = mountEditor()
+    await wrapper.get('.mock-switch').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.metadata-editor-head').exists()).toBe(false)
+  })
+
   it("shows the item's own workflow in the sidebar status row by default", () => {
     const wrapper = mountEditor()
     expect(sidebarProps(wrapper).state).toEqual({ state: 'draft' })

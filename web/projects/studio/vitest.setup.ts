@@ -48,6 +48,7 @@ vi.stubGlobal('useToast', () => ({
   dismiss: vi.fn(),
   add: vi.fn(),
 }))
+vi.stubGlobal('useTweaks', () => ({ tweaks: ref({ showAttributes: true }), setTweak: vi.fn() }))
 vi.stubGlobal('useRuntimeConfig', () => ({ public: { imageBaseUrl: '' } }))
 vi.stubGlobal('navigateTo', vi.fn())
 vi.stubGlobal('definePageMeta', vi.fn())

@@ -24,6 +24,7 @@ const router = useRouter()
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, mutation: gqlMutation, query: gqlQuery } = useGraphQL()
 const toast = useToast()
+const { tweaks } = useTweaks()
 
 const collectionId = computed(() => route.params.id as string)
 // Variant addressing mirrors the legacy admin: `?languageTag=es` binds the
@@ -2162,7 +2163,7 @@ useCollectionSubscription(collectionId, () => { refresh(); refreshItems() })
       <!-- Attributes sidebar — the same editor the document editor uses, so the
            template attributes the content team edits most are always visible.
            Keyed so a template change remounts it with the new field set. -->
-      <div class="panel panel--side">
+      <div v-show="tweaks.showAttributes" class="panel panel--side">
         <MetadataEditor
           v-if="ydoc && attributeStates"
           :key="attributesEditorKey"
@@ -2174,15 +2175,23 @@ useCollectionSubscription(collectionId, () => { refresh(); refreshItems() })
           :uploader="uploader"
           :attributes="attributeStates"
           empty-text="No template attributes. Choose a template under Settings to add fields."
-        />
-        <div v-else class="raw-fallback raw-fallback--side">
-          <div class="raw-label">Raw Attributes</div>
-          <JsonEditorVue
-            v-model="rawAttributes"
-            :main-menu-bar="false"
-            :navigation-bar="false"
-            class="json-editor" />
-        </div>
+        >
+          <template #status-start><AttributesPanelToggle /></template>
+        </MetadataEditor>
+        <template v-else>
+          <div class="panel-side-head"><AttributesPanelToggle /></div>
+          <div class="raw-fallback raw-fallback--side">
+            <div class="raw-label">Raw Attributes</div>
+            <JsonEditorVue
+              v-model="rawAttributes"
+              :main-menu-bar="false"
+              :navigation-bar="false"
+              class="json-editor" />
+          </div>
+        </template>
+      </div>
+      <div v-show="!tweaks.showAttributes" class="panel panel--rail">
+        <AttributesPanelToggle />
       </div>
     </div>
   </PageShell>
@@ -2345,6 +2354,10 @@ useCollectionSubscription(collectionId, () => { refresh(); refreshItems() })
 /* Same chrome as the document editor's attributes panel: a bordered card whose
    attribute list scrolls internally under a pinned status row. */
 .panel--side { width: 340px; flex: 0 0 340px; }
+.panel-side-head { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+/* What is left of the attributes panel when it is collapsed: a strip holding
+   the button that expands it again. */
+.panel--rail { flex: 0 0 auto; padding: 12px 8px; }
 .panel--side :deep(.metadata-editor) { gap: 0; }
 .panel--side :deep(.metadata-editor-toggle) { padding: 10px 16px; border-top: 1px solid var(--line); }
 .panel--side :deep(.metadata-editor > .json-editor) { margin: 12px 12px 0; }

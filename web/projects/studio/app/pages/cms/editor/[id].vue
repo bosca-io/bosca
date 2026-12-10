@@ -11,6 +11,7 @@ import DocumentEditor from "~/components/document/DocumentEditor.vue";
 import type { OverflowMenuItem } from '@bosca/ui'
 
 const { accent } = useCurrentSubsystem()
+const { tweaks } = useTweaks()
 const route = useRoute()
 const { useAsyncQuery, query: gqlQuery, mutation: gqlMutation, useSubscription } = useGraphQL()
 const { isAdmin, hasGroup, load: loadPersonas } = usePersonas()
@@ -783,6 +784,7 @@ async function onOverflowAction(id: string) {
               </Button>
             </template>
           </OverflowMenu>
+
         </template>
       </PageHeader>
     </template>
@@ -893,8 +895,8 @@ async function onOverflowAction(id: string) {
         </div>
       </div>
 
-      <!-- Attributes panel -->
-      <div class="attr-panel">
+      <!-- Attributes panel — hidden, not unmounted, so its fields keep their state -->
+      <div v-show="tweaks.showAttributes" class="attr-panel">
         <AttributesSidebar
           v-if="metadata && ydoc && collab.attributes"
           :content="metadata"
@@ -907,7 +909,12 @@ async function onOverflowAction(id: string) {
           :tools-enabled="true"
           :on-run-tool="onRunTool"
           @edit-slug="openSlugModal"
-        />
+        >
+          <template #status-start><AttributesPanelToggle /></template>
+        </AttributesSidebar>
+      </div>
+      <div v-show="!tweaks.showAttributes" class="attr-rail">
+        <AttributesPanelToggle />
       </div>
     </div>
   </PageShell>
@@ -976,6 +983,16 @@ async function onOverflowAction(id: string) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* What is left of the attributes panel when it is collapsed: a strip holding
+   the button that expands it again. */
+.attr-rail {
+  flex: 0 0 auto;
+  padding: 12px 8px;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 .loading-state {

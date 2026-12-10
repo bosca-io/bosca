@@ -30,7 +30,7 @@ const stubs = {
 }
 
 // The sidebar has a top-level await, so it must mount inside Suspense.
-async function mountSidebar(extraProps: Record<string, unknown> = {}) {
+async function mountSidebar(extraProps: Record<string, unknown> = {}, slots: Record<string, () => unknown> = {}) {
   const Host = defineComponent({
     render() {
       return h(Suspense, null, {
@@ -44,7 +44,7 @@ async function mountSidebar(extraProps: Record<string, unknown> = {}) {
           toolsEnabled: true,
           onRunTool: () => {},
           ...extraProps,
-        }),
+        }, slots),
       })
     },
   })
@@ -84,6 +84,22 @@ describe('AttributesSidebar', () => {
     const stateBadge = badges.find((b) => b.text() === 'published')
     expect(stateBadge).toBeDefined()
     expect((stateBadge!.props() as Record<string, unknown>).solid).toBeFalsy()
+  })
+
+  it('puts the host page\'s control at the very start of the status row', async () => {
+    const wrapper = await mountSidebar({}, { 'status-start': () => h('button', { class: 'collapse' }) })
+    const row = wrapper.get('.state-badge-row')
+    expect(row.element.firstElementChild?.classList.contains('collapse')).toBe(true)
+  })
+
+  it('still shows the host page\'s control when the item has no workflow', async () => {
+    const wrapper = await mountSidebar({ state: null }, { 'status-start': () => h('button', { class: 'collapse' }) })
+    expect(wrapper.get('.state-badge-row').find('.collapse').exists()).toBe(true)
+  })
+
+  it('has no status row for an item with no workflow and no control', async () => {
+    const wrapper = await mountSidebar({ state: null })
+    expect(wrapper.find('.state-badge-row').exists()).toBe(false)
   })
 
   it('explains an empty field list when the template has no attributes', async () => {

@@ -19,6 +19,7 @@ const props = defineProps<{
 
 const { query: gqlQuery, mutation: gqlMutation } = useGraphQL()
 const toast = useToast()
+const { tweaks } = useTweaks()
 const authState = import.meta.client ? useAuth() : null
 
 const saveDocumentGql = gql`
@@ -276,7 +277,8 @@ defineExpose({ save, saving, hasUnsavedChanges, needsSave, documentName })
       </div>
     </div>
 
-    <div class="attr-panel">
+    <!-- Hidden, not unmounted, so its fields keep their state -->
+    <div v-show="tweaks.showAttributes" class="attr-panel">
       <AttributesSidebar
         v-if="ydoc && collab.attributes"
         :content="metadata"
@@ -289,7 +291,12 @@ defineExpose({ save, saving, hasUnsavedChanges, needsSave, documentName })
         :tools-enabled="true"
         :on-run-tool="onRunTool"
         @edit-slug="openSlugModal"
-      />
+      >
+        <template #status-start><AttributesPanelToggle /></template>
+      </AttributesSidebar>
+    </div>
+    <div v-show="!tweaks.showAttributes" class="attr-rail">
+      <AttributesPanelToggle />
     </div>
 
     <Modal
@@ -363,6 +370,16 @@ defineExpose({ save, saving, hasUnsavedChanges, needsSave, documentName })
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* What is left of the attributes panel when it is collapsed: a strip holding
+   the button that expands it again. */
+.attr-rail {
+  flex: 0 0 auto;
+  padding: 12px 8px;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 .loading-state {
