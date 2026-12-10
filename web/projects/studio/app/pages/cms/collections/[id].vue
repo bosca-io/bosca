@@ -14,7 +14,7 @@ import {
   matchOrderingPreset,
   orderingPresetRule,
 } from '~/utils/collectionOrderingPresets'
-import { getWorkflowBadge, getWorkflowState } from '~/utils/workflowStatus'
+import { getWorkflowBadge, getWorkflowState, PENDING_STATUS_COLOR } from '~/utils/workflowStatus'
 import { isPlaceholderSlug, isSlugGeneratedFrom, resolveAutoSlug } from '~/utils/slug'
 
 definePageMeta({ key: route => route.fullPath })
@@ -810,8 +810,11 @@ onBeforeUnmount(() => {
 })
 
 function getItemStatus(item: CollectionItem): { label: string; color: string } {
-  const state = item.workflow?.pending ?? item.workflow?.state ?? 'draft'
-  return getWorkflowBadge(state)
+  // An item waiting to reach a state (a publish set for a future date) is
+  // shown as pending, not as the state it has yet to reach.
+  const pending = item.workflow?.pending
+  if (pending) return { label: `Pending: ${getWorkflowBadge(pending).label}`, color: PENDING_STATUS_COLOR }
+  return getWorkflowBadge(item.workflow?.state ?? 'draft')
 }
 
 function getItemType(item: CollectionItem): string {
@@ -824,7 +827,7 @@ function getItemType(item: CollectionItem): string {
 const itemColumns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'type', label: 'Type', width: '120px', muted: true },
-  { key: 'status', label: 'Status', width: '120px' },
+  { key: 'status', label: 'Status', width: '140px' },
   { key: 'modified', label: 'Modified', width: '100px', muted: true },
 ]
 

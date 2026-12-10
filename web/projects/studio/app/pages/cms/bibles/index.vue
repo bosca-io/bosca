@@ -7,6 +7,7 @@ import {
   importDblBundle,
   isDblBundle,
 } from '~/utils/bibleBundleUpload'
+import { getListStatus } from '~/utils/workflowStatus'
 
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, mutation: gqlMutation } = useGraphQL()
@@ -219,8 +220,7 @@ useSubscription<{ metadata: { type: string; id: string } }>(
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function getStatus(m: BibleRow): [string, string] {
-  const state = m.workflow?.pending ?? m.workflow?.state ?? 'draft'
-  return STATUS[state] ?? STATUS.draft!
+  return getListStatus(m.workflow, STATUS)
 }
 
 function getVisibility(m: BibleRow): { label: string; color: string } {
@@ -433,7 +433,7 @@ const columns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'language', label: 'Language', width: '1fr' },
   { key: 'variant', label: 'Variant', width: '150px' },
-  { key: 'status', label: 'Status', width: '120px' },
+  { key: 'status', label: 'Status', width: '140px' },
   { key: 'visibility', label: 'Visibility', width: '120px' },
   { key: 'published', label: 'Published', width: '120px', muted: true },
   { key: 'modified', label: 'Modified', width: '80px', muted: true },

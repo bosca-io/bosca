@@ -2,6 +2,7 @@
 import gql from 'graphql-tag'
 import type { GlassTableColumn, OverflowMenuItem } from '@bosca/ui'
 import { facetsWithTemplate, hiddenTabTypes, sortFacetsByTemplateOrder, templateOrderByType, templateTypes } from '~/utils/templateOrder'
+import { getListStatus } from '~/utils/workflowStatus'
 
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, query: gqlQuery, mutation: gqlMutation } = useGraphQL()
@@ -250,8 +251,7 @@ const STATUS: Record<string, [string, string]> = {
 }
 
 function getStatus(c: SearchCollection): [string, string] {
-  const state = c.workflow?.pending ?? c.workflow?.state ?? 'draft'
-  return STATUS[state] ?? STATUS.draft!
+  return getListStatus(c.workflow, STATUS)
 }
 
 function formatPublishDate(c: SearchCollection): string {
@@ -387,7 +387,7 @@ const columns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'published', label: 'Publish Date', width: '130px', muted: true },
   { key: 'type', label: 'Type', width: '120px', muted: true },
-  { key: 'status', label: 'Status', width: '120px' },
+  { key: 'status', label: 'Status', width: '140px' },
   { key: 'visibility', label: 'Visibility', width: '120px' },
 ]
 </script>

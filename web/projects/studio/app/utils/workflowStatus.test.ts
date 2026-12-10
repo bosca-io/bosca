@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getWorkflowBadge, getWorkflowState, WORKFLOW_STATUS } from './workflowStatus'
+import { getListStatus, getWorkflowBadge, getWorkflowState, PENDING_STATUS_COLOR, WORKFLOW_STATUS } from './workflowStatus'
 
 describe('workflowStatus', () => {
   describe('WORKFLOW_STATUS', () => {
@@ -48,6 +48,33 @@ describe('workflowStatus', () => {
 
     it('returns draft for undefined workflow', () => {
       expect(getWorkflowState(undefined)).toBe('draft')
+    })
+  })
+
+  describe('getListStatus', () => {
+    const statuses: Record<string, [string, string]> = {
+      draft: ['Draft', '#6c7388'],
+      published: ['Published', '#34d99a'],
+    }
+
+    it('shows the state the item is in', () => {
+      expect(getListStatus({ state: 'published', pending: null }, statuses)).toEqual(['Published', '#34d99a'])
+      expect(getListStatus({ state: 'draft' }, statuses)).toEqual(['Draft', '#6c7388'])
+    })
+
+    it('shows an item waiting to be published as pending, not as published', () => {
+      expect(getListStatus({ state: 'draft', pending: 'published' }, statuses))
+        .toEqual(['Pending: Published', PENDING_STATUS_COLOR])
+    })
+
+    it('names a pending state the list has no label for by its id', () => {
+      expect(getListStatus({ state: 'draft', pending: 'advertised' }, statuses))
+        .toEqual(['Pending: advertised', PENDING_STATUS_COLOR])
+    })
+
+    it('falls back to draft for a missing workflow or an unknown state', () => {
+      expect(getListStatus(null, statuses)).toEqual(['Draft', '#6c7388'])
+      expect(getListStatus({ state: 'unknown' }, statuses)).toEqual(['Draft', '#6c7388'])
     })
   })
 })

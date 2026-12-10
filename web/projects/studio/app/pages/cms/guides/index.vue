@@ -2,6 +2,7 @@
 import gql from 'graphql-tag'
 import type { GlassTableColumn, SelectOption , OverflowMenuItem  } from '@bosca/ui'
 import { hiddenTabTypes, sortFacetsByTemplateOrder, templateOrderByType } from '~/utils/templateOrder'
+import { getListStatus } from '~/utils/workflowStatus'
 
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, query: gqlQuery, mutation: gqlMutation } = useGraphQL()
@@ -261,8 +262,7 @@ useSubscription<{ metadata: { type: string; id: string } }>(
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function getStatus(m: SearchMetadata): [string, string] {
-  const state = m.workflow?.pending ?? m.workflow?.state ?? 'draft'
-  return STATUS[state] ?? STATUS.draft!
+  return getListStatus(m.workflow, STATUS)
 }
 
 function formatPublishDate(m: SearchMetadata): string {
@@ -343,7 +343,7 @@ const columns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'categories', label: 'Categories', width: '1fr', muted: true },
   { key: 'contentType', label: 'Type', width: '140px', muted: true },
-  { key: 'status', label: 'Status', width: '120px' },
+  { key: 'status', label: 'Status', width: '140px' },
   { key: 'published', label: 'Published', width: '120px', muted: true },
   { key: 'modified', label: 'Modified', width: '80px', muted: true },
 ]
