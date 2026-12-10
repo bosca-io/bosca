@@ -340,47 +340,9 @@ async function confirmDelete() {
 }
 
 // ── Create collection ────────────────────────────────────────────────────────
-const createGql = gql`
-  mutation CreateCollection($collection: CollectionInput!) {
-    content { collection { add(collection: $collection, setReady: true) { id } } }
-  }
-`
-
-const COLLECTION_TYPE_ITEMS: OverflowMenuItem[] = [
-  { id: 'STANDARD', label: 'Standard', icon: 'boxes' },
-  { id: 'FOLDER', label: 'Folder', icon: 'folder' },
-  { id: 'QUEUE', label: 'Queue', icon: 'list' },
-]
-
-// Placeholder names by type; the editor's Details panel is where naming happens.
-const DEFAULT_NAMES: Record<string, string> = {
-  STANDARD: 'New Collection',
-  FOLDER: 'New Folder',
-  QUEUE: 'New Queue',
-}
-
 const createMenuOpen = ref(false)
-const createSaving = ref(false)
 
 useCreateFromQuery(() => { createMenuOpen.value = true })
-
-async function onCreateCollection(collectionType: string) {
-  if (createSaving.value) return
-  createSaving.value = true
-  try {
-    const result = await gqlMutation<{ content: { collection: { add: { id: string } } } }>(
-      createGql,
-      { collection: { name: DEFAULT_NAMES[collectionType] ?? 'New Collection', collectionType } },
-    )
-    toast.success('Collection created')
-    router.push(`/cms/collections/${result.content.collection.add.id}`)
-  } catch (e) {
-    console.error('Failed to create collection', e)
-    toast.error('Failed to create collection')
-  } finally {
-    createSaving.value = false
-  }
-}
 
 // ── Table columns ────────────────────────────────────────────────────────────
 const columns: GlassTableColumn[] = [
@@ -405,21 +367,10 @@ const columns: GlassTableColumn[] = [
         @tab="activeTab = $event"
       >
         <template #actions>
-          <OverflowMenu
+          <AddCollectionMenu
             v-model:open="createMenuOpen"
-            :items="COLLECTION_TYPE_ITEMS"
-            @select="onCreateCollection"
-          >
-            <template #default="{ toggle }">
-              <Button
-                primary
-                icon="plus"
-                size="sm"
-                :accent="accent"
-                :disabled="createSaving"
-                @click="toggle">New Collection</Button>
-            </template>
-          </OverflowMenu>
+            :accent="accent"
+          />
         </template>
       </PageHeader>
     </template>
