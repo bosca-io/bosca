@@ -172,7 +172,6 @@ function onContextMenu(e: MouseEvent) {
   <div
     class="layout-root"
     data-screen-label="B · Sidebar Layout"
-    @contextmenu="onContextMenu"
   >
     <!-- Ambient gradient background -->
     <div
@@ -188,12 +187,16 @@ function onContextMenu(e: MouseEvent) {
     />
 
     <div class="layout-body">
+      <!-- The Studio menu opens only from the navigation panel, so right-click
+           elsewhere keeps the browser's own menu (spelling and grammar, copy,
+           paste) available while editing content. -->
       <ScopedNav
         :subsystem="currentSub"
         :active="currentPage"
         :accent="accent"
         variant="glass"
         :dynamic-groups="currentSub === 'analytics' ? dashboardNavGroups : undefined"
+        @contextmenu="onContextMenu"
         @activate="onPageChange"
         @brand-click="navModalOpen = true"
         @home="navigateTo('/')"
