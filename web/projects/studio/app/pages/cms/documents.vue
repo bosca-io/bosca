@@ -19,7 +19,7 @@ const typeFacets = ref<Array<{ value: string; count: number }>>([])
 const tabs = computed(() => {
   // WorkOps and Feed Item documents are managed by their modules, so they
   // get no filter tab here (same rule as the New Document menu). Neither do
-  // templates whose Filter Tab switch is off on Settings → Templates.
+  // templates whose Visible switch is off on Settings → Templates.
   const cmsFacets = typeFacets.value.filter(f => !isSystemDocumentType(f.value) && !hiddenTypes.value.has(f.value))
   const facetTabs = sortFacetsByTemplateOrder(cmsFacets, typeOrder.value).map(f => formatTypeName(f.value))
   return ['All', ...facetTabs]

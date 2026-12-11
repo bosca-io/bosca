@@ -61,7 +61,7 @@ const allTemplates = computed<TemplateRow[]>(() => [
 // ── Type tabs + drag-and-drop order ─────────────────────────────────────────
 // Order is per template type, so rows can only be dragged on a single-type
 // tab. Dragging only rearranges the list; Save Changes writes each template's
-// position to its `sort` attribute, along with any Filter Tab switches that
+// position to its `sort` attribute, along with any Visible switches that
 // were flipped. Switching tabs drops unsaved changes.
 // The New Document and New Guide menus and the Documents, Guides and
 // Collections filter tabs follow this order.
@@ -86,7 +86,8 @@ const orderDirty = computed(() =>
 
 // ── Filter tab visibility ───────────────────────────────────────────────────
 // Each Document, Guide and Collection template gets a filter tab on its list
-// page. Flipping a switch only records the change here; Save Changes writes
+// page and an entry in that page's New menu; the Visible switch controls
+// both. Flipping a switch only records the change here; Save Changes writes
 // it to the template's `tab.hidden` attribute.
 const FILTER_TAB_TYPES = new Set(['Document', 'Guide', 'Collection'])
 const pendingTabHidden = ref<Record<string, boolean>>({})
@@ -184,7 +185,7 @@ onBeforeUnmount(() => {
 const columns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'type', label: 'Type', width: '120px' },
-  { key: 'tab', label: 'Filter Tab', width: '110px' },
+  { key: 'tab', label: 'Visible', width: '110px' },
 ]
 
 const showCreate = ref(false)
@@ -311,7 +312,7 @@ async function handleCreate() {
             <span
               v-if="hasFilterTab(row)"
               class="template-tab-switch"
-              :title="isTabHidden(row) ? 'Hidden from the filter tabs' : 'Shown in the filter tabs'"
+              :title="isTabHidden(row) ? 'Hidden from the filter tabs and the New menu' : 'Shown in the filter tabs and the New menu'"
               @click.stop>
               <Switch
                 :model-value="!isTabHidden(row)"

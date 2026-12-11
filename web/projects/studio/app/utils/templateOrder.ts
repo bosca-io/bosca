@@ -92,7 +92,7 @@ export function facetsWithTemplate<T extends { value: string }>(facets: T[], typ
 
 /**
  * Template attribute that keeps a template's type out of the filter tabs on
- * the Documents, Guides and Collections lists. Set by the Filter Tab switch on
+ * the Documents, Guides and Collections lists. Set by the Visible switch on
  * Settings → Templates; a template without it is shown.
  */
 export const TEMPLATE_TAB_HIDDEN_ATTRIBUTE = 'tab.hidden'
@@ -114,7 +114,7 @@ export function hiddenTabTypes(templates: TypedTemplate[]): Set<string> {
 
 /**
  * Templates for a "New …" menu, listed the way their filter tabs are, so the
- * menu and the tabs read the same. Templates whose Filter Tab switch is off
+ * menu and the tabs read the same. Templates whose Visible switch is off
  * are left out. Templates with a saved position come first, in that order;
  * those without one follow by how much content uses their type (the order
  * `facets` arrive in, most-used first); templates with no content yet come

@@ -115,7 +115,7 @@ function formatTypeName(raw: string): string {
 }
 
 const tabs = computed(() => {
-  // Templates whose Filter Tab switch is off on Settings → Templates get no tab.
+  // Templates whose Visible switch is off on Settings → Templates get no tab.
   const shownFacets = typeFacets.value.filter(f => !hiddenTypes.value.has(f.value))
   const facetTabs = sortFacetsByTemplateOrder(shownFacets, typeOrder.value).map(f => formatTypeName(f.value))
   return ['All', ...facetTabs]
