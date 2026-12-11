@@ -382,6 +382,7 @@ function resetFilters() {
           <AddGuideMenu
             v-model:open="createMenuOpen"
             :accent="accent"
+            :type-facets="typeFacets"
           />
         </template>
       </PageHeader>

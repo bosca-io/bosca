@@ -80,6 +80,49 @@ describe('AddGuideMenu', () => {
     expect(labels).toEqual(['Study Guide', 'Daily Guide', 'Alpha', 'Zeta'])
   })
 
+  it('follows the filter tabs: most-used first with no saved order, hidden templates left out', async () => {
+    const tpl = (name: string, attributes: Record<string, unknown> | null = null, type: string | null = name) => ({
+      defaultAttributes: type ? { type } : null,
+      metadata: { id: `tpl-${name}`, version: 1, name, attributes },
+    })
+    query.mockResolvedValue({
+      content: {
+        guideTemplates: {
+          all: [
+            tpl('Class'),
+            // Matched to its tab by the type in its default attributes.
+            tpl('Daily', null, 'Devotional'),
+            tpl('Unused', null, null),
+            tpl('Reading Plan', { 'tab.hidden': true }),
+            tpl('Study'),
+          ],
+        },
+      },
+    })
+    const typeFacets = ['Devotional', 'Reading Plan', 'Study', 'Class'].map(value => ({ value }))
+    const wrapper = mountMenu({ typeFacets })
+    await flushPromises()
+    await wrapper.find('.trigger').trigger('click')
+    const labels = wrapper.findAll('.overflow-item').map(b => b.text())
+    expect(labels).toEqual(['Daily', 'Study', 'Class', 'Unused'])
+  })
+
+  it('does not create from a template whose filter tab is switched off', async () => {
+    query.mockResolvedValue({
+      content: {
+        guideTemplates: {
+          all: [{ defaultAttributes: null, metadata: { id: 'tpl-hidden', version: 1, name: 'Hidden', attributes: { 'tab.hidden': true } } }],
+        },
+      },
+    })
+    const wrapper = mountMenu()
+    await flushPromises()
+    await wrapper.find('.trigger').trigger('click')
+    const items = wrapper.findAll('.overflow-item')
+    expect(items.map(b => b.text())).toEqual(['No templates available'])
+    expect(items[0]!.attributes('disabled')).toBeDefined()
+  })
+
   it('creates a guide from the selected template and navigates to the guide editor', async () => {
     mutation.mockResolvedValue({ content: { metadata: { addGuide: { id: 'new-guide-id' } } } })
     const wrapper = mountMenu()

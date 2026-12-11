@@ -403,6 +403,7 @@ const docColumns: GlassTableColumn[] = [
           <AddDocumentMenu
             v-model:open="createMenuOpen"
             :accent="accent"
+            :type-facets="typeFacets"
           />
         </template>
       </PageHeader>
