@@ -64,7 +64,15 @@ async function onRunTool(attribute: AttributeState, tool: TemplateAttributeTool)
       :on-run-tool="onRunTool"
       :show-slug="false"
       :empty-text="emptyText"
-    />
+    >
+      <template v-if="$slots['status-start']" #status-start>
+        <slot name="status-start" />
+      </template>
+    </AttributesSidebar>
+    <!-- Raw mode has no status row, so the slot gets a row of its own. -->
+    <div v-if="metadata && advancedAttrs && $slots['status-start']" class="metadata-editor-head">
+      <slot name="status-start" />
+    </div>
     <JsonEditorVue
       v-if="metadata && advancedAttrs"
       v-model="rawAttributes"
@@ -93,6 +101,13 @@ async function onRunTool(attribute: AttributeState, tool: TemplateAttributeTool)
 .metadata-editor-toggle {
   display: flex;
   align-items: center;
+}
+
+.metadata-editor-head {
+  display: flex;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
 }
 
 .spacer { flex: 1; }

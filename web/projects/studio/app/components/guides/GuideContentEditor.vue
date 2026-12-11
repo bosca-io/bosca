@@ -6,6 +6,7 @@ import { executeTool, type TemplateAttributeTool } from '~/utils/editor/tool'
 import type { AttributeState } from '~/utils/editor/attribute'
 import DocumentEditor from '~/components/document/DocumentEditor.vue'
 import { captureYDocRevision, markYDocSaved } from '~/utils/editor/ydoc'
+import { useAutoSlug } from '~/composables/useAutoSlug'
 import * as Y from 'yjs'
 import gql from 'graphql-tag'
 
@@ -18,6 +19,7 @@ const props = defineProps<{
 
 const { query: gqlQuery, mutation: gqlMutation } = useGraphQL()
 const toast = useToast()
+const { tweaks } = useTweaks()
 const authState = import.meta.client ? useAuth() : null
 
 const saveDocumentGql = gql`
@@ -67,6 +69,30 @@ const editorRef = ref<InstanceType<typeof DocumentEditor> | null>(null)
 
 const saving = ref(false)
 const documentName = ref(props.metadata.name ?? '')
+const editorTitle = ref('')
+
+// A guide's slug follows its title until the guide is published or somebody
+// chooses a slug, as a document's does. Steps keep the slug they were given:
+// their titles repeat across guides ("Day 1"), so generated slugs would collide.
+const autoSlug = useAutoSlug({
+  ydoc,
+  item: () => {
+    const m = props.metadata
+    if (!m.guide) return null
+    return {
+      id: m.id,
+      slug: m.slug ?? '',
+      title: editorTitle.value,
+      savedTitle: m.document?.title?.trim() || m.name.trim(),
+      published: m.workflow?.state === 'published',
+    }
+  },
+  // A new guide is named "New Guide" and its document titled "New Document".
+  placeholders: ['new-guide', 'new-document'],
+  persist: persistSlug,
+  onRemoteSave: () => { void props.refreshMetadata() },
+})
+const currentSlug = computed(() => autoSlug.currentSlug.value || props.metadata.slug || '')
 
 watch(() => props.metadata.name, (n) => { if (n?.trim()) documentName.value = n.trim() })
 
@@ -89,6 +115,7 @@ async function save(): Promise<boolean> {
   try {
     const doc = editorRef.value?.getDocument?.()
     if (!doc) { saving.value = false; return false }
+    const saveSlug = autoSlug.prepareSave()
 
     // 1. Save YDoc collaboration state
     if (ydoc.value) {
@@ -126,6 +153,7 @@ async function save(): Promise<boolean> {
     await gqlMutation(saveAttributesGql, { id: m.id, attributes: collab.rawAttributes.value })
     await gqlMutation(setCollectionsGql, { id: m.id, collections: parentCollections })
     await gqlMutation(setRelationshipsGql, { id: m.id, relationships: metadataRelationships })
+    await saveSlug()
 
     // 5. Mark YDoc as saved
     if (ydoc.value && saveRevision) {
@@ -148,6 +176,7 @@ async function save(): Promise<boolean> {
 
 function onTitleUpdate(title: string) {
   const t = title.trim()
+  editorTitle.value = t
   if (t) documentName.value = t
 }
 
@@ -171,8 +200,23 @@ async function checkSlugAvailable(slugVal: string): Promise<boolean> {
   return result.content.slugAvailable
 }
 
+async function persistSlug(slug: string): Promise<string> {
+  const result = await gqlMutation<{ content: { metadata: { setMetadataSlug: string } } }>(
+    setSlugGql,
+    { id: props.metadata.id, slug },
+  )
+  return result.content.metadata.setMetadataSlug
+}
+
+// Keep an untouched dialog in step with the slug generated from the title.
+watch(currentSlug, (slug, previousSlug) => {
+  if (slugModalOpen.value && !slugSaving.value && slugValue.value === previousSlug) {
+    slugValue.value = slug
+  }
+})
+
 function openSlugModal() {
-  slugValue.value = props.metadata.slug || ''
+  slugValue.value = currentSlug.value
   slugError.value = ''
   slugSaving.value = false
   slugModalOpen.value = true
@@ -183,15 +227,18 @@ const canSaveSlug = computed(() =>
 
 async function onSaveSlug() {
   const m = props.metadata
-  if (!m || !slugValue.value || slugSaving.value) return
-  if (slugValue.value === m.slug) {
+  const slug = slugValue.value
+  if (!m || !slug || slugSaving.value) return
+  if (slug === m.slug && currentSlug.value === m.slug) {
     slugModalOpen.value = false
     return
   }
   slugSaving.value = true
   slugError.value = ''
   try {
-    await gqlMutation(setSlugGql, { id: m.id, slug: slugValue.value })
+    const savedSlug = slug === m.slug ? slug : await persistSlug(slug)
+    // A chosen slug stops following the title.
+    autoSlug.markManual(savedSlug)
     slugModalOpen.value = false
     // Refresh so the read-only slug field in the sidebar reflects the change.
     await props.refreshMetadata()
@@ -202,7 +249,11 @@ async function onSaveSlug() {
   }
 }
 
-defineExpose({ save, saving, hasUnsavedChanges, documentName })
+// True when a save has something to write: edits, or a generated slug that has
+// yet to be saved (a guide still on its placeholder slug, say).
+const needsSave = computed(() => hasUnsavedChanges.value || currentSlug.value !== (props.metadata.slug ?? ''))
+
+defineExpose({ save, saving, hasUnsavedChanges, needsSave, documentName })
 </script>
 
 <template>
@@ -226,10 +277,12 @@ defineExpose({ save, saving, hasUnsavedChanges, documentName })
       </div>
     </div>
 
-    <div class="attr-panel">
+    <!-- Hidden, not unmounted, so its fields keep their state -->
+    <div v-show="tweaks.showAttributes" class="attr-panel">
       <AttributesSidebar
         v-if="ydoc && collab.attributes"
         :content="metadata"
+        :slug="currentSlug"
         :state="metadata.workflow"
         :ydoc="ydoc"
         :attributes="collab.attributes"
@@ -238,7 +291,12 @@ defineExpose({ save, saving, hasUnsavedChanges, documentName })
         :tools-enabled="true"
         :on-run-tool="onRunTool"
         @edit-slug="openSlugModal"
-      />
+      >
+        <template #status-start><AttributesPanelToggle /></template>
+      </AttributesSidebar>
+    </div>
+    <div v-show="!tweaks.showAttributes" class="attr-rail">
+      <AttributesPanelToggle />
     </div>
 
     <Modal
@@ -312,6 +370,16 @@ defineExpose({ save, saving, hasUnsavedChanges, documentName })
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* What is left of the attributes panel when it is collapsed: a strip holding
+   the button that expands it again. */
+.attr-rail {
+  flex: 0 0 auto;
+  padding: 12px 8px;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 .loading-state {

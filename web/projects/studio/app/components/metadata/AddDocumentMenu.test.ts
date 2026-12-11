@@ -96,6 +96,53 @@ describe('AddDocumentMenu', () => {
     expect(labels).toEqual(['Talk', 'Article', 'Video', 'Alpha', 'Zeta'])
   })
 
+  it('follows the filter tabs: most-used first with no saved order, hidden templates left out', async () => {
+    const tpl = (name: string, attributes: Record<string, unknown> | null = null, type: string | null = name) => ({
+      defaultAttributes: type ? { type } : null,
+      metadata: { id: `tpl-${name}`, version: 1, name, attributes },
+    })
+    query.mockResolvedValue({
+      content: {
+        collections: { root: { id: 'root-collection-id' } },
+        documentTemplates: {
+          all: [
+            tpl('Article'),
+            // Matched to its tab by the type in its default attributes.
+            tpl('Sermon', null, 'Talk'),
+            tpl('Draft Notes', null, null),
+            tpl('Podcast', { 'tab.hidden': true }),
+            tpl('Video'),
+          ],
+        },
+        guideTemplates: { all: [] },
+      },
+    })
+    const typeFacets = ['Talk', 'Podcast', 'Video', 'Article'].map(value => ({ value }))
+    const wrapper = mountMenu({ typeFacets })
+    await flushPromises()
+    await wrapper.find('.trigger').trigger('click')
+    const labels = wrapper.findAll('.overflow-item').map(b => b.text())
+    expect(labels).toEqual(['Sermon', 'Video', 'Article', 'Draft Notes'])
+  })
+
+  it('does not create from a template whose filter tab is switched off', async () => {
+    query.mockResolvedValue({
+      content: {
+        collections: { root: { id: 'root-collection-id' } },
+        documentTemplates: {
+          all: [{ defaultAttributes: null, metadata: { id: 'tpl-hidden', version: 1, name: 'Hidden', attributes: { 'tab.hidden': true } } }],
+        },
+        guideTemplates: { all: [] },
+      },
+    })
+    const wrapper = mountMenu()
+    await flushPromises()
+    await wrapper.find('.trigger').trigger('click')
+    const items = wrapper.findAll('.overflow-item')
+    expect(items.map(b => b.text())).toEqual(['No templates available'])
+    expect(items[0]!.attributes('disabled')).toBeDefined()
+  })
+
   it('creates a document from the selected template and navigates to the editor', async () => {
     mutation.mockResolvedValue({ content: { metadata: { addDocument: { id: 'new-doc-id' } } } })
     const wrapper = mountMenu()

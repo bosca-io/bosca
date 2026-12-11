@@ -14,7 +14,8 @@ import {
   matchOrderingPreset,
   orderingPresetRule,
 } from '~/utils/collectionOrderingPresets'
-import { getWorkflowBadge, getWorkflowState } from '~/utils/workflowStatus'
+import { getWorkflowBadge, getWorkflowState, PENDING_STATUS_COLOR } from '~/utils/workflowStatus'
+import { isPlaceholderSlug, isSlugGeneratedFrom, resolveAutoSlug } from '~/utils/slug'
 
 definePageMeta({ key: route => route.fullPath })
 
@@ -23,6 +24,7 @@ const router = useRouter()
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, mutation: gqlMutation, query: gqlQuery } = useGraphQL()
 const toast = useToast()
+const { tweaks } = useTweaks()
 
 const collectionId = computed(() => route.params.id as string)
 // Variant addressing mirrors the legacy admin: `?languageTag=es` binds the
@@ -808,8 +810,11 @@ onBeforeUnmount(() => {
 })
 
 function getItemStatus(item: CollectionItem): { label: string; color: string } {
-  const state = item.workflow?.pending ?? item.workflow?.state ?? 'draft'
-  return getWorkflowBadge(state)
+  // An item waiting to reach a state (a publish set for a future date) is
+  // shown as pending, not as the state it has yet to reach.
+  const pending = item.workflow?.pending
+  if (pending) return { label: `Pending: ${getWorkflowBadge(pending).label}`, color: PENDING_STATUS_COLOR }
+  return getWorkflowBadge(item.workflow?.state ?? 'draft')
 }
 
 function getItemType(item: CollectionItem): string {
@@ -822,7 +827,7 @@ function getItemType(item: CollectionItem): string {
 const itemColumns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'type', label: 'Type', width: '120px', muted: true },
-  { key: 'status', label: 'Status', width: '120px' },
+  { key: 'status', label: 'Status', width: '140px' },
   { key: 'modified', label: 'Modified', width: '100px', muted: true },
 ]
 
@@ -1237,6 +1242,7 @@ async function onSave() {
       await gqlMutation(setPublicListGql, { id: collectionId.value, public: publicList.value })
       await gqlMutation(setPublicSupplementaryGql, { id: collectionId.value, public: publicSupplementary.value })
     }
+    const slugConflict = await saveGeneratedSlug()
     await gqlMutation(setCollectionMetadataRelationshipsGql, {
       id: collectionId.value,
       relationships: metadataRelationships.map(r => ({
@@ -1269,7 +1275,11 @@ async function onSave() {
       })
     }
 
-    toast.success('Collection saved')
+    if (slugConflict) {
+      toast.warn(`Collection saved. The slug "${slugConflict}" is already in use, so the slug was not changed.`)
+    } else {
+      toast.success('Collection saved')
+    }
     await refresh()
     // refreshState() updates the template attributes; the composable rebuilds
     // the attribute map in a pre-flush watcher, which runs before the keyed
@@ -1435,10 +1445,51 @@ const slugSaving = ref(false)
 const slugError = ref('')
 const slugInputRef = ref<{ available: boolean | null } | null>(null)
 
-const currentSlug = computed(() => variant.value ? (variant.value.slug || '') : (collection.value?.slug || ''))
+// Slugs the server gives a new collection, from the placeholder names on the
+// collections page.
+const PLACEHOLDER_SLUGS = ['new-collection', 'new-folder', 'new-queue']
+
+// A collection's slug follows its name until the collection is published or
+// somebody chooses a slug, as a document's does. Collections have no shared
+// editing session to record that choice in, so it is read from the slug: one
+// that matches neither the saved name nor a placeholder was chosen. Language
+// variants keep the slug they were given.
+const generatedSlug = computed(() => {
+  const c = collection.value
+  if (!c || variant.value) return ''
+  const slug = c.slug || ''
+  const savedName = c.name.trim()
+  return resolveAutoSlug({
+    id: c.id,
+    slug,
+    title: name.value.trim(),
+    savedTitle: savedName,
+    manual: !isPlaceholderSlug(slug, PLACEHOLDER_SLUGS, c.id) && !isSlugGeneratedFrom(slug, savedName, c.id),
+    published: c.workflow?.state === 'published',
+    placeholders: PLACEHOLDER_SLUGS,
+  })
+})
+
+const currentSlug = computed(() => variant.value ? (variant.value.slug || '') : (generatedSlug.value || collection.value?.slug || ''))
+
+/**
+ * Saves the slug generated from the name, once the name itself is saved.
+ * Returns the generated slug when another item already has it; the save goes
+ * on and the collection keeps the slug it had.
+ */
+async function saveGeneratedSlug(): Promise<string | null> {
+  const slug = generatedSlug.value
+  if (!slug || slug === collection.value?.slug) return null
+  const result = await gqlQuery<{ content: { slugAvailable: boolean } }>(slugAvailableGql, { slug })
+  if (!result.content.slugAvailable) return slug
+  await gqlMutation(setSlugGql, { id: collectionId.value, slug })
+  return null
+}
+
+const savedSlug = computed(() => variant.value ? (variant.value.slug || '') : (collection.value?.slug || ''))
 
 async function checkSlugAvailable(slugVal: string): Promise<boolean> {
-  if (slugVal === currentSlug.value) return true
+  if (slugVal === savedSlug.value) return true
   const result = await gqlQuery<{ content: { slugAvailable: boolean } }>(slugAvailableGql, { slug: slugVal })
   return result.content.slugAvailable
 }
@@ -1452,7 +1503,7 @@ function openSlugModal() {
 
 async function onSaveSlug() {
   if (!collection.value || !slugValue.value || slugSaving.value) return
-  if (slugValue.value === currentSlug.value) { slugModalOpen.value = false; return }
+  if (slugValue.value === savedSlug.value) { slugModalOpen.value = false; return }
   slugSaving.value = true
   slugError.value = ''
   try {
@@ -1676,7 +1727,7 @@ useCollectionSubscription(collectionId, () => { refresh(); refreshItems() })
             <div class="field">
               <label class="field-label">Slug</label>
               <div class="slug-row" @click="openSlugModal">
-                <span class="mono slug-value">{{ collection.slug || '(none)' }}</span>
+                <span class="mono slug-value">{{ generatedSlug || collection.slug || '(none)' }}</span>
                 <Icon
                   name="pencil"
                   :size="12"
@@ -2115,7 +2166,7 @@ useCollectionSubscription(collectionId, () => { refresh(); refreshItems() })
       <!-- Attributes sidebar — the same editor the document editor uses, so the
            template attributes the content team edits most are always visible.
            Keyed so a template change remounts it with the new field set. -->
-      <div class="panel panel--side">
+      <div v-show="tweaks.showAttributes" class="panel panel--side">
         <MetadataEditor
           v-if="ydoc && attributeStates"
           :key="attributesEditorKey"
@@ -2127,15 +2178,23 @@ useCollectionSubscription(collectionId, () => { refresh(); refreshItems() })
           :uploader="uploader"
           :attributes="attributeStates"
           empty-text="No template attributes. Choose a template under Settings to add fields."
-        />
-        <div v-else class="raw-fallback raw-fallback--side">
-          <div class="raw-label">Raw Attributes</div>
-          <JsonEditorVue
-            v-model="rawAttributes"
-            :main-menu-bar="false"
-            :navigation-bar="false"
-            class="json-editor" />
-        </div>
+        >
+          <template #status-start><AttributesPanelToggle /></template>
+        </MetadataEditor>
+        <template v-else>
+          <div class="panel-side-head"><AttributesPanelToggle /></div>
+          <div class="raw-fallback raw-fallback--side">
+            <div class="raw-label">Raw Attributes</div>
+            <JsonEditorVue
+              v-model="rawAttributes"
+              :main-menu-bar="false"
+              :navigation-bar="false"
+              class="json-editor" />
+          </div>
+        </template>
+      </div>
+      <div v-show="!tweaks.showAttributes" class="panel panel--rail">
+        <AttributesPanelToggle />
       </div>
     </div>
   </PageShell>
@@ -2298,6 +2357,10 @@ useCollectionSubscription(collectionId, () => { refresh(); refreshItems() })
 /* Same chrome as the document editor's attributes panel: a bordered card whose
    attribute list scrolls internally under a pinned status row. */
 .panel--side { width: 340px; flex: 0 0 340px; }
+.panel-side-head { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+/* What is left of the attributes panel when it is collapsed: a strip holding
+   the button that expands it again. */
+.panel--rail { flex: 0 0 auto; padding: 12px 8px; }
 .panel--side :deep(.metadata-editor) { gap: 0; }
 .panel--side :deep(.metadata-editor-toggle) { padding: 10px 16px; border-top: 1px solid var(--line); }
 .panel--side :deep(.metadata-editor > .json-editor) { margin: 12px 12px 0; }

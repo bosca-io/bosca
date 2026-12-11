@@ -3,6 +3,7 @@ import gql from 'graphql-tag'
 import type { GlassTableColumn, SelectOption , OverflowMenuItem  } from '@bosca/ui'
 import { hiddenTabTypes, sortFacetsByTemplateOrder, templateOrderByType } from '~/utils/templateOrder'
 import { isSystemDocumentType } from '~/utils/systemDocumentTypes'
+import { getListStatus } from '~/utils/workflowStatus'
 
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, useSubscription, query: gqlQuery, mutation: gqlMutation } = useGraphQL()
@@ -18,7 +19,7 @@ const typeFacets = ref<Array<{ value: string; count: number }>>([])
 const tabs = computed(() => {
   // WorkOps and Feed Item documents are managed by their modules, so they
   // get no filter tab here (same rule as the New Document menu). Neither do
-  // templates whose Filter Tab switch is off on Settings → Templates.
+  // templates whose Visible switch is off on Settings → Templates.
   const cmsFacets = typeFacets.value.filter(f => !isSystemDocumentType(f.value) && !hiddenTypes.value.has(f.value))
   const facetTabs = sortFacetsByTemplateOrder(cmsFacets, typeOrder.value).map(f => formatTypeName(f.value))
   return ['All', ...facetTabs]
@@ -293,8 +294,7 @@ const STATUS: Record<string, [string, string]> = {
 }
 
 function getStatus(m: SearchMetadata): [string, string] {
-  const state = m.workflow?.pending ?? m.workflow?.state ?? 'draft'
-  return STATUS[state] ?? STATUS.draft!
+  return getListStatus(m.workflow, STATUS)
 }
 
 function formatPublishDate(m: SearchMetadata): string {
@@ -374,7 +374,7 @@ const docColumns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'published', label: 'Publish Date', width: '130px', muted: true },
   { key: 'contentType', label: 'Type', width: '140px', muted: true },
-  { key: 'status', label: 'Status', width: '120px' },
+  { key: 'status', label: 'Status', width: '140px' },
   { key: 'visibility', label: 'Visibility', width: '120px' },
 ]
 </script>
@@ -403,6 +403,7 @@ const docColumns: GlassTableColumn[] = [
           <AddDocumentMenu
             v-model:open="createMenuOpen"
             :accent="accent"
+            :type-facets="typeFacets"
           />
         </template>
       </PageHeader>

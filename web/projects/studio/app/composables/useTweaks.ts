@@ -8,6 +8,7 @@ const TWEAK_DEFAULTS: TweakValues = {
   brand2: '#3b82f6',
   brandAccent: '#7c5cff',
   showCollab: true,
+  showAttributes: true,
   collabWindow: { x: -1, y: -1, width: 340, height: 520 },
 }
 

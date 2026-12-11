@@ -5,12 +5,13 @@ import type { Metadata, Profile } from '~/types/graphql'
 import { applyAttributes } from '~/utils/editor/attributes'
 import { executeTool, type TemplateAttributeTool } from '~/utils/editor/tool'
 import type { AttributeState } from '~/utils/editor/attribute'
-import { captureYDocRevision, getYDocSlugs, markYDocSaved } from '~/utils/editor/ydoc'
+import { captureYDocRevision, markYDocSaved } from '~/utils/editor/ydoc'
+import { useAutoSlug } from '~/composables/useAutoSlug'
 import DocumentEditor from "~/components/document/DocumentEditor.vue";
 import type { OverflowMenuItem } from '@bosca/ui'
-import type { YMapEvent } from 'yjs'
 
 const { accent } = useCurrentSubsystem()
+const { tweaks } = useTweaks()
 const route = useRoute()
 const { useAsyncQuery, query: gqlQuery, mutation: gqlMutation, useSubscription } = useGraphQL()
 const { isAdmin, hasGroup, load: loadPersonas } = usePersonas()
@@ -199,55 +200,39 @@ const publishing = ref(false)
 const saveStatus = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 const saveError = ref('')
 const hasUnsavedChanges = ref(false)
-const hasManualSlug = ref(false)
-const pendingSlugTitle = ref<string>()
 const editorRef = ref<InstanceType<typeof DocumentEditor> | null>(null)
 
 watch(ydoc, (doc, _, onCleanup) => {
   if (!doc) return
   const changesText = doc.getText('changes')
-  const slugs = getYDocSlugs(doc)
   const updateUnsavedChanges = () => {
     hasUnsavedChanges.value = changesText.getAttribute('changes') === 'true'
   }
-  const updateSlugs = (event?: YMapEvent<string>) => {
-    hasManualSlug.value = slugs.get('manual-slug') === 'true'
-    pendingSlugTitle.value = slugs.get('pending-title')
-    if (event && !event.transaction.local && event.keysChanged.has('saved-slug')) {
-      void refresh()
-    }
-  }
   updateUnsavedChanges()
-  updateSlugs()
   changesText.observe(updateUnsavedChanges)
-  slugs.observe(updateSlugs)
   onCleanup(() => {
     changesText.unobserve(updateUnsavedChanges)
-    slugs.unobserve(updateSlugs)
   })
 }, { immediate: true })
 
-const currentSlug = computed(() => {
-  const m = metadata.value
-  if (!m) return ''
-  const slug = m.slug ?? ''
-  const title = editorTitle.value
-  if (!title || hasManualSlug.value || m.workflow?.state === 'published') return slug
-
-  const savedTitle = m.document?.title?.trim() || m.name.trim()
-  const generatedSlug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/[\s_]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-  const hasPlaceholderSlug = /^new-document(?:-?\d+)?$/.test(slug) || slug === `new-document${m.id}`
-  const shouldReplacePlaceholder = hasPlaceholderSlug && generatedSlug !== 'new-document'
-  if (title !== savedTitle || title === pendingSlugTitle.value || shouldReplacePlaceholder) {
-    return generatedSlug || slug
-  }
-  return slug
+const autoSlug = useAutoSlug({
+  ydoc,
+  item: () => {
+    const m = metadata.value
+    if (!m) return null
+    return {
+      id: m.id,
+      slug: m.slug ?? '',
+      title: editorTitle.value,
+      savedTitle: m.document?.title?.trim() || m.name.trim(),
+      published: m.workflow?.state === 'published',
+    }
+  },
+  placeholders: ['new-document'],
+  persist: slug => persistSlug(metadata.value!.id, slug),
+  onRemoteSave: () => { void refresh() },
 })
+const currentSlug = autoSlug.currentSlug
 const needsSave = computed(() => hasUnsavedChanges.value || currentSlug.value !== (metadata.value?.slug ?? ''))
 
 const saveDocumentGql = gql`
@@ -299,7 +284,6 @@ async function onSave() {
   const m = metadata.value
   if (!m || saving.value || slugSaving.value) return false
   const doc = ydoc.value
-  const slugs = doc ? getYDocSlugs(doc) : null
   const saveRevision = doc ? captureYDocRevision(doc) : null
   saving.value = true
   saveStatus.value = 'saving'
@@ -307,13 +291,7 @@ async function onSave() {
   try {
     const document = editorRef.value?.getDocument()
     const name = documentName.value
-    const title = editorTitle.value
-    const slug = currentSlug.value
-    const shouldSaveSlug = !!document && !!slug && slug !== m.slug
-    if (shouldSaveSlug) {
-      // Keep the generated slug pending if a write fails after the title has been saved.
-      slugs?.set('pending-title', title)
-    }
+    const saveSlug = autoSlug.prepareSave(!!document)
 
     if (document) {
       await gqlMutation(saveDocumentGql, {
@@ -350,13 +328,7 @@ async function onSave() {
       await gqlMutation(setNameGql, { id: m.id, name })
     }
 
-    if (shouldSaveSlug && slugs?.get('manual-slug') !== 'true') {
-      const savedSlug = await persistSlug(m.id, slug)
-      slugs?.set('saved-slug', savedSlug)
-    }
-    if (slugs?.get('pending-title') === title) {
-      slugs.delete('pending-title')
-    }
+    await saveSlug()
 
     if (doc && saveRevision) {
       markYDocSaved(doc, saveRevision)
@@ -446,7 +418,6 @@ const canSaveSlug = computed(() => {
 
 async function onSaveSlug() {
   const m = metadata.value
-  const doc = ydoc.value
   const slug = slugValue.value
   if (!m || !canSaveSlug.value) return
   if (slug === m.slug && currentSlug.value === m.slug) {
@@ -457,12 +428,7 @@ async function onSaveSlug() {
   slugError.value = ''
   try {
     const savedSlug = slug === m.slug ? slug : await persistSlug(m.id, slug)
-    doc?.transact(() => {
-      const slugs = getYDocSlugs(doc)
-      slugs.set('manual-slug', 'true')
-      slugs.set('saved-slug', savedSlug)
-      slugs.delete('pending-title')
-    })
+    autoSlug.markManual(savedSlug)
     slugModalOpen.value = false
     await refresh()
   } catch (e: any) {
@@ -818,6 +784,7 @@ async function onOverflowAction(id: string) {
               </Button>
             </template>
           </OverflowMenu>
+
         </template>
       </PageHeader>
     </template>
@@ -928,8 +895,8 @@ async function onOverflowAction(id: string) {
         </div>
       </div>
 
-      <!-- Attributes panel -->
-      <div class="attr-panel">
+      <!-- Attributes panel — hidden, not unmounted, so its fields keep their state -->
+      <div v-show="tweaks.showAttributes" class="attr-panel">
         <AttributesSidebar
           v-if="metadata && ydoc && collab.attributes"
           :content="metadata"
@@ -942,7 +909,12 @@ async function onOverflowAction(id: string) {
           :tools-enabled="true"
           :on-run-tool="onRunTool"
           @edit-slug="openSlugModal"
-        />
+        >
+          <template #status-start><AttributesPanelToggle /></template>
+        </AttributesSidebar>
+      </div>
+      <div v-show="!tweaks.showAttributes" class="attr-rail">
+        <AttributesPanelToggle />
       </div>
     </div>
   </PageShell>
@@ -1011,6 +983,16 @@ async function onOverflowAction(id: string) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* What is left of the attributes panel when it is collapsed: a strip holding
+   the button that expands it again. */
+.attr-rail {
+  flex: 0 0 auto;
+  padding: 12px 8px;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 .loading-state {

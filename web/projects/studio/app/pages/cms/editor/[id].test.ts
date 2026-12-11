@@ -64,6 +64,8 @@ vi.stubGlobal('useGraphQL', () => ({
   useSubscription: vi.fn(),
 }))
 vi.stubGlobal('useCurrentSubsystem', () => ({ accent: '' }))
+const tweaks = ref({ showAttributes: true })
+vi.stubGlobal('useTweaks', () => ({ tweaks, setTweak: vi.fn() }))
 vi.stubGlobal('useRoute', () => ({ params: { id: 'doc-1' } }))
 vi.stubGlobal('usePersonas', () => ({ isAdmin: ref(true), hasGroup: vi.fn(), load: vi.fn() }))
 vi.stubGlobal('useServerFeatures', () => ({ commentsEnabled: ref(false), load: vi.fn() }))
@@ -91,6 +93,7 @@ const stubs = {
     template: '<input class="modal-slug" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)">',
   },
   AttributesSidebar,
+  AttributesPanelToggle: { template: '<button class="panel-toggle-stub" />' },
   CommonSlugEditor,
   AttributesPublishModal: true,
   Badge: { template: '<span><slot /></span>' },
@@ -155,6 +158,33 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   ydoc.destroy()
+  tweaks.value.showAttributes = true
+})
+
+describe('Studio document attributes panel', () => {
+  it('hides the panel without unmounting its fields', async () => {
+    await mountEditor()
+    const panel = wrapper.get<HTMLElement>('.attr-panel')
+    expect(panel.element.style.display).toBe('')
+
+    tweaks.value.showAttributes = false
+    await flushPromises()
+    expect(panel.element.style.display).toBe('none')
+    expect(wrapper.find('.slug-input').exists()).toBe(true)
+  })
+
+  it('keeps the collapse button inside the panel and leaves a strip to reopen it', async () => {
+    await mountEditor()
+    const rail = wrapper.get<HTMLElement>('.attr-rail')
+    expect(rail.element.style.display).toBe('none')
+    expect(wrapper.get('.attr-panel .state-badge-row').element.firstElementChild?.classList.contains('panel-toggle-stub')).toBe(true)
+    expect(wrapper.findAll('.panel-toggle-stub')).toHaveLength(2)
+
+    tweaks.value.showAttributes = false
+    await flushPromises()
+    expect(rail.element.style.display).toBe('')
+    expect(rail.find('.panel-toggle-stub').exists()).toBe(true)
+  })
 })
 
 describe('Studio document slug', () => {

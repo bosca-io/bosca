@@ -2,6 +2,7 @@
 import gql from 'graphql-tag'
 import type { GlassTableColumn, OverflowMenuItem } from '@bosca/ui'
 import { facetsWithTemplate, hiddenTabTypes, sortFacetsByTemplateOrder, templateOrderByType, templateTypes } from '~/utils/templateOrder'
+import { getListStatus } from '~/utils/workflowStatus'
 
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, query: gqlQuery, mutation: gqlMutation } = useGraphQL()
@@ -250,8 +251,7 @@ const STATUS: Record<string, [string, string]> = {
 }
 
 function getStatus(c: SearchCollection): [string, string] {
-  const state = c.workflow?.pending ?? c.workflow?.state ?? 'draft'
-  return STATUS[state] ?? STATUS.draft!
+  return getListStatus(c.workflow, STATUS)
 }
 
 function formatPublishDate(c: SearchCollection): string {
@@ -340,54 +340,16 @@ async function confirmDelete() {
 }
 
 // ── Create collection ────────────────────────────────────────────────────────
-const createGql = gql`
-  mutation CreateCollection($collection: CollectionInput!) {
-    content { collection { add(collection: $collection, setReady: true) { id } } }
-  }
-`
-
-const COLLECTION_TYPE_ITEMS: OverflowMenuItem[] = [
-  { id: 'STANDARD', label: 'Standard', icon: 'boxes' },
-  { id: 'FOLDER', label: 'Folder', icon: 'folder' },
-  { id: 'QUEUE', label: 'Queue', icon: 'list' },
-]
-
-// Placeholder names by type; the editor's Details panel is where naming happens.
-const DEFAULT_NAMES: Record<string, string> = {
-  STANDARD: 'New Collection',
-  FOLDER: 'New Folder',
-  QUEUE: 'New Queue',
-}
-
 const createMenuOpen = ref(false)
-const createSaving = ref(false)
 
 useCreateFromQuery(() => { createMenuOpen.value = true })
-
-async function onCreateCollection(collectionType: string) {
-  if (createSaving.value) return
-  createSaving.value = true
-  try {
-    const result = await gqlMutation<{ content: { collection: { add: { id: string } } } }>(
-      createGql,
-      { collection: { name: DEFAULT_NAMES[collectionType] ?? 'New Collection', collectionType } },
-    )
-    toast.success('Collection created')
-    router.push(`/cms/collections/${result.content.collection.add.id}`)
-  } catch (e) {
-    console.error('Failed to create collection', e)
-    toast.error('Failed to create collection')
-  } finally {
-    createSaving.value = false
-  }
-}
 
 // ── Table columns ────────────────────────────────────────────────────────────
 const columns: GlassTableColumn[] = [
   { key: 'name', label: 'Name', width: 'minmax(200px, 2fr)' },
   { key: 'published', label: 'Publish Date', width: '130px', muted: true },
   { key: 'type', label: 'Type', width: '120px', muted: true },
-  { key: 'status', label: 'Status', width: '120px' },
+  { key: 'status', label: 'Status', width: '140px' },
   { key: 'visibility', label: 'Visibility', width: '120px' },
 ]
 </script>
@@ -405,21 +367,11 @@ const columns: GlassTableColumn[] = [
         @tab="activeTab = $event"
       >
         <template #actions>
-          <OverflowMenu
+          <AddCollectionMenu
             v-model:open="createMenuOpen"
-            :items="COLLECTION_TYPE_ITEMS"
-            @select="onCreateCollection"
-          >
-            <template #default="{ toggle }">
-              <Button
-                primary
-                icon="plus"
-                size="sm"
-                :accent="accent"
-                :disabled="createSaving"
-                @click="toggle">New Collection</Button>
-            </template>
-          </OverflowMenu>
+            :accent="accent"
+            :type-facets="typeFacets"
+          />
         </template>
       </PageHeader>
     </template>

@@ -124,6 +124,8 @@ const sortedAttributes = computed(() => {
   <div class="sidebar">
     <!-- Workflow status -->
     <div v-if="state" class="state-badge-row">
+      <!-- Upper left of the panel: the editors put their collapse button here. -->
+      <slot name="status-start" />
       <div class="state-badge-left">
         <Badge
           v-if="hasChanges"
@@ -193,6 +195,10 @@ const sortedAttributes = computed(() => {
       </Badge>
 
       <Badge :color="currentStateBadge.color">{{ currentStateName }}</Badge>
+    </div>
+
+    <div v-else-if="$slots['status-start']" class="state-badge-row state-badge-row--bare">
+      <slot name="status-start" />
     </div>
 
     <div class="sidebar-scroll">
@@ -338,6 +344,8 @@ const sortedAttributes = computed(() => {
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
+
+.state-badge-row--bare { justify-content: flex-start; }
 
 .state-badge-left { flex: 1; min-width: 0; }
 

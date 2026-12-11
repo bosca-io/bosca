@@ -40,5 +40,7 @@ export interface TweakValues {
   brand2: string
   brandAccent: string
   showCollab: boolean
+  /** Whether content editors show their attributes panel beside the content. */
+  showAttributes: boolean
   collabWindow: CollabWindowState
 }
