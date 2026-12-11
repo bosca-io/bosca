@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import gql from 'graphql-tag'
 import type { GlassTableColumn, OverflowMenuItem } from '@bosca/ui'
+import { facetsWithTemplate, hiddenTabTypes, sortFacetsByTemplateOrder, templateOrderByType, templateTypes } from '~/utils/templateOrder'
 
 const { accent } = useCurrentSubsystem()
 const { useAsyncQuery, query: gqlQuery, mutation: gqlMutation } = useGraphQL()
@@ -20,8 +21,17 @@ watch(viewMode, (mode) => {
 const activeTab = ref('All')
 const typeFacets = ref<Array<{ value: string; count: number }>>([])
 
+// One tab per collection template that has collections, the same as the
+// Documents and Guides tabs. A type with no template behind it gets no tab;
+// its collections still list under All. Neither does a template whose Filter
+// Tab switch is off on Settings → Templates.
 const tabs = computed(() => {
-  const facetTabs = typeFacets.value.map(f => formatTypeName(f.value))
+  const known = templateTypeSet.value
+  // If the templates can't be read, fall back to every type so the tabs
+  // still filter.
+  const facets = known ? facetsWithTemplate(typeFacets.value, known) : templatesFailed.value ? typeFacets.value : []
+  const shownFacets = facets.filter(f => !hiddenTypes.value.has(f.value))
+  const facetTabs = sortFacetsByTemplateOrder(shownFacets, typeOrder.value).map(f => formatTypeName(f.value))
   return ['All', ...facetTabs]
 })
 
@@ -71,7 +81,40 @@ async function loadFacets() {
   }
 }
 
-onMounted(() => loadFacets())
+// Tabs follow the template order set on Settings → Templates; templates with
+// no saved position follow, most-used first.
+const typeOrder = ref<Map<string, number>>(new Map())
+const templateTypeSet = ref<Set<string> | null>(null)
+const hiddenTypes = ref<Set<string>>(new Set())
+const templatesFailed = ref(false)
+
+const templateOrderGql = gql`
+  query GetCollectionTemplateOrder {
+    content { collections { templates { all { defaultAttributes metadata { name attributes } } } } }
+  }
+`
+
+async function loadTemplates() {
+  try {
+    const result = await gqlQuery<{
+      content: { collections: { templates: { all: Array<{ defaultAttributes: Record<string, unknown> | null; metadata: { name: string; attributes: Record<string, unknown> | null } | null }> } } }
+    }>(templateOrderGql)
+    const templates = result.content.collections.templates.all
+      .filter(t => t.metadata != null)
+      .map(t => ({ name: t.metadata!.name, attributes: t.metadata!.attributes, defaultAttributes: t.defaultAttributes }))
+    typeOrder.value = templateOrderByType(templates)
+    templateTypeSet.value = templateTypes(templates)
+    hiddenTypes.value = hiddenTabTypes(templates)
+  } catch (e) {
+    console.error('Failed to load collection templates', e)
+    templatesFailed.value = true
+  }
+}
+
+onMounted(() => {
+  loadFacets()
+  loadTemplates()
+})
 
 watch([searchQuery, activeTab], () => {
   offset.value = 0
