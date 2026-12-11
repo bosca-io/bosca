@@ -111,3 +111,30 @@ export function hiddenTabTypes(templates: TypedTemplate[]): Set<string> {
   for (const type of templateTypes(templates.filter(t => !isTemplateTabHidden(t)))) hidden.delete(type)
   return hidden
 }
+
+/**
+ * Templates for a "New …" menu, listed the way their filter tabs are, so the
+ * menu and the tabs read the same. Templates whose Filter Tab switch is off
+ * are left out. Templates with a saved position come first, in that order;
+ * those without one follow by how much content uses their type (the order
+ * `facets` arrive in, most-used first); templates with no content yet come
+ * last, A–Z.
+ */
+export function templatesInTabOrder<T extends TypedTemplate>(templates: T[], facets: Array<{ value: string }>): T[] {
+  const usage = new Map(facets.map((facet, index) => [facet.value, index]))
+  const usageRank = (template: T): number | null => {
+    const type = template.defaultAttributes?.type
+    const ranks = [typeof type === 'string' ? usage.get(type) : undefined, usage.get(template.name)]
+      .filter((rank): rank is number => rank !== undefined)
+    return ranks.length > 0 ? Math.min(...ranks) : null
+  }
+  return templates.filter(t => !isTemplateTabHidden(t)).sort((a, b) => {
+    if (templateSortValue(a) !== null || templateSortValue(b) !== null) return compareTemplatesByOrder(a, b)
+    const ar = usageRank(a)
+    const br = usageRank(b)
+    if (ar !== null && br !== null && ar !== br) return ar - br
+    if (ar !== null && br === null) return -1
+    if (ar === null && br !== null) return 1
+    return a.name.localeCompare(b.name)
+  })
+}

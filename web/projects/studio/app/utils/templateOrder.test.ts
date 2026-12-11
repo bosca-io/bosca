@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { compareTemplatesByOrder, facetsWithTemplate, hiddenTabTypes, isTemplateTabHidden, sortFacetsByTemplateOrder, templateOrderByType, templateSortValue, templateTypes } from './templateOrder'
+import { compareTemplatesByOrder, facetsWithTemplate, hiddenTabTypes, isTemplateTabHidden, sortFacetsByTemplateOrder, templateOrderByType, templateSortValue, templatesInTabOrder, templateTypes } from './templateOrder'
 
 const t = (name: string, sort?: unknown) => ({
   name,
@@ -121,5 +121,49 @@ describe('hiddenTabTypes', () => {
 
   it('hides nothing when no template is switched off', () => {
     expect(hiddenTabTypes([{ name: 'Talk', attributes: { sort: 0 }, defaultAttributes: { type: 'Talk' } }]).size).toBe(0)
+  })
+})
+
+describe('templatesInTabOrder', () => {
+  const tpl = (name: string, attributes: Record<string, unknown> | null = null, type: string | null = name) => ({
+    name,
+    attributes,
+    defaultAttributes: type ? { type } : null,
+  })
+  const facets = ['Standard', 'Author', 'Topic', 'Featured Collection'].map(value => ({ value }))
+  const names = (templates: Array<{ name: string }>) => templates.map(x => x.name)
+
+  it('orders unordered templates by how much their type is used, then A–Z', () => {
+    const sorted = templatesInTabOrder(
+      [tpl('Author'), tpl('Featured', null, 'Featured Collection'), tpl('Page'), tpl('Empty', null, null), tpl('Standard'), tpl('Topic')],
+      facets,
+    )
+    expect(names(sorted)).toEqual(['Standard', 'Author', 'Topic', 'Featured', 'Empty', 'Page'])
+  })
+
+  it('puts templates with a saved position first, whatever their usage', () => {
+    const sorted = templatesInTabOrder(
+      [tpl('Standard'), tpl('Author'), tpl('Topic', { sort: 0 }), tpl('Page', { sort: 1 })],
+      facets,
+    )
+    expect(names(sorted)).toEqual(['Topic', 'Page', 'Standard', 'Author'])
+  })
+
+  it('matches a template to its usage by name when it has no default type', () => {
+    expect(names(templatesInTabOrder([tpl('Topic', null, null), tpl('Author', null, null)], facets))).toEqual(['Author', 'Topic'])
+  })
+
+  it('leaves out templates whose filter tab is switched off', () => {
+    const sorted = templatesInTabOrder(
+      [tpl('Standard', { 'tab.hidden': true }), tpl('Author'), tpl('Topic', { 'sort': 0, 'tab.hidden': true })],
+      facets,
+    )
+    expect(names(sorted)).toEqual(['Author'])
+  })
+
+  it('falls back to A–Z with no usage to go on, and does not reorder its input', () => {
+    const input = [tpl('Topic'), tpl('Author')]
+    expect(names(templatesInTabOrder(input, []))).toEqual(['Author', 'Topic'])
+    expect(names(input)).toEqual(['Topic', 'Author'])
   })
 })

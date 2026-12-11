@@ -15,7 +15,7 @@ vi.stubGlobal('useGraphQL', () => ({ query, mutation }))
 vi.stubGlobal('useRouter', () => ({ push }))
 vi.stubGlobal('useToast', () => ({ error: toastError, success: toastSuccess }))
 
-function templatesResponse(all: Array<{ metadata: Record<string, unknown> | null }>) {
+function templatesResponse(all: Array<{ defaultAttributes?: Record<string, unknown> | null; metadata: Record<string, unknown> | null }>) {
   return { content: { collections: { templates: { all } } } }
 }
 
@@ -73,6 +73,43 @@ describe('AddCollectionMenu', () => {
     ]))
     const wrapper = await openMenu()
     expect(labels(wrapper)).toEqual(['Standard', 'Author', 'Featured', 'Topic'])
+  })
+
+  it('lists templates with no saved order the way the filter tabs do: most-used first', async () => {
+    query.mockResolvedValue(templatesResponse([
+      { defaultAttributes: { type: 'Author' }, metadata: { id: 'tpl-author', version: 1, name: 'Author', attributes: null } },
+      // Matched to its tab by the type in its default attributes, not its name.
+      { defaultAttributes: { type: 'Featured Collection' }, metadata: { id: 'tpl-featured', version: 1, name: 'Featured', attributes: null } },
+      { defaultAttributes: { type: 'Home Page' }, metadata: { id: 'tpl-home', version: 1, name: 'Home Page', attributes: null } },
+      { defaultAttributes: { type: 'Page' }, metadata: { id: 'tpl-page', version: 1, name: 'Page', attributes: null } },
+      { defaultAttributes: null, metadata: { id: 'tpl-shorts', version: 1, name: 'Sermon Shorts Suite', attributes: null } },
+      { defaultAttributes: { type: 'Standard' }, metadata: { id: 'tpl-standard', version: 1, name: 'Standard', attributes: null } },
+      { defaultAttributes: { type: 'Topic' }, metadata: { id: 'tpl-topic', version: 1, name: 'Topic', attributes: null } },
+    ]))
+    const typeFacets = ['Standard', 'Author', 'Topic', 'Collection', 'Home Page', 'Featured Collection'].map(value => ({ value }))
+    const wrapper = await openMenu({ typeFacets })
+    // Templates with no collections yet (no tab) come last, A–Z.
+    expect(labels(wrapper)).toEqual(['Standard', 'Author', 'Topic', 'Home Page', 'Featured', 'Page', 'Sermon Shorts Suite'])
+  })
+
+  it('leaves out templates whose filter tab is switched off', async () => {
+    query.mockResolvedValue(templatesResponse([
+      { metadata: { id: 'tpl-standard', version: 3, name: 'Standard', attributes: { sort: 1 } } },
+      { metadata: { id: 'tpl-page', version: 1, name: 'Page', attributes: { 'sort': 0, 'tab.hidden': true } } },
+      { metadata: { id: 'tpl-topic', version: 1, name: 'Topic', attributes: { 'tab.hidden': false } } },
+    ]))
+    const wrapper = await openMenu()
+    expect(labels(wrapper)).toEqual(['Standard', 'Topic'])
+  })
+
+  it('offers nothing to create when every template is switched off', async () => {
+    query.mockResolvedValue(templatesResponse([
+      { metadata: { id: 'tpl-page', version: 1, name: 'Page', attributes: { 'tab.hidden': true } } },
+    ]))
+    const wrapper = await openMenu()
+    const items = wrapper.findAll('.overflow-item')
+    expect(items.map(b => b.text())).toEqual(['No templates available'])
+    expect(items[0]!.attributes('disabled')).toBeDefined()
   })
 
   it('creates a standard collection from the selected template and opens it', async () => {

@@ -370,6 +370,7 @@ const columns: GlassTableColumn[] = [
           <AddCollectionMenu
             v-model:open="createMenuOpen"
             :accent="accent"
+            :type-facets="typeFacets"
           />
         </template>
       </PageHeader>

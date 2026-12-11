@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import gql from 'graphql-tag'
 import type { OverflowMenuItem } from '@bosca/ui'
-import { compareTemplatesByOrder } from '~/utils/templateOrder'
+import { templatesInTabOrder } from '~/utils/templateOrder'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   accent?: string
+  /**
+   * The list's type facets, most-used first: the order the filter tabs fall
+   * back to for templates with no saved position. The menu follows it too, so
+   * it lists templates in the same order as the tabs beside it.
+   */
+  typeFacets?: Array<{ value: string }>
 }>(), {
   accent: '#5ec5ff',
+  typeFacets: () => [],
 })
 
 /** Lets pages open the menu programmatically (e.g. the command palette's ?new=1 trigger). */
@@ -22,6 +29,7 @@ const templatesGql = gql`
       collections {
         templates {
           all {
+            defaultAttributes
             metadata {
               id
               version
@@ -51,6 +59,7 @@ interface TemplateInfo {
   version: number
   name: string
   attributes: Record<string, unknown> | null
+  defaultAttributes: Record<string, unknown> | null
 }
 
 // Offered only on an instance with no collection templates, where the menu
@@ -80,15 +89,17 @@ onMounted(async () => {
       content: {
         collections: {
           templates: {
-            all: Array<{ metadata: TemplateInfo | null }>
+            all: Array<{
+              defaultAttributes: Record<string, unknown> | null
+              metadata: Omit<TemplateInfo, 'defaultAttributes'> | null
+            }>
           }
         }
       }
     }>(templatesGql)
     templates.value = result.content.collections.templates.all
-      .map(t => t.metadata)
-      .filter((m): m is TemplateInfo => m != null)
-      .sort(compareTemplatesByOrder)
+      .filter(t => t.metadata != null)
+      .map(t => ({ ...t.metadata!, defaultAttributes: t.defaultAttributes }))
   } catch (e) {
     console.error('Failed to load collection templates', e)
     templatesFailed.value = true
@@ -96,6 +107,10 @@ onMounted(async () => {
     templatesLoading.value = false
   }
 })
+
+// The same templates, in the same order, as the list's filter tabs: a template
+// switched off on Settings → Templates is not offered here either.
+const shownTemplates = computed(() => templatesInTabOrder(templates.value, props.typeFacets))
 
 const menuItems = computed<OverflowMenuItem[]>(() => {
   if (templatesLoading.value) {
@@ -107,12 +122,15 @@ const menuItems = computed<OverflowMenuItem[]>(() => {
     return [{ id: 'failed', label: 'Could not load templates', disabled: true }]
   }
   if (templates.value.length === 0) return TYPE_ITEMS
-  return templates.value.map(t => ({ id: t.id, label: t.name, icon: 'boxes' }))
+  if (shownTemplates.value.length === 0) {
+    return [{ id: 'empty', label: 'No templates available', disabled: true }]
+  }
+  return shownTemplates.value.map(t => ({ id: t.id, label: t.name, icon: 'boxes' }))
 })
 
 async function onSelect(id: string) {
   if (creating.value) return
-  const template = templates.value.find(t => t.id === id)
+  const template = shownTemplates.value.find(t => t.id === id)
   if (!template && !DEFAULT_NAMES[id]) return
   const collectionType = template ? 'STANDARD' : id
   creating.value = true
