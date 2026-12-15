@@ -132,6 +132,59 @@ const filter = computed(() => {
 
 const sort = computed(() => searchQuery.value ? [] : ['published:desc'])
 
+// ── Tab selection ────────────────────────────────────────────────────────────
+// Two are enough to tell "the only one" from "one of several".
+const onlyCollectionGql = gql`
+  query GetOnlyCollectionOfType($filter: String!) {
+    search {
+      search(query: {
+        query: ""
+        filter: [$filter]
+        storageSystemName: "Admin Search Index"
+        limit: 2
+      }) {
+        documents {
+          collection { id }
+        }
+      }
+    }
+  }
+`
+
+/** The id of the one collection of this type, or null if there are others. */
+async function findOnlyCollection(type: string): Promise<string | null> {
+  try {
+    const result = await gqlQuery<{
+      search: { search: { documents: Array<{ collection: { id: string } | null }> } }
+    }>(onlyCollectionGql, { filter: `${baseFilter} AND type = "${type}"` })
+    const documents = result.search.search.documents
+    return documents.length === 1 ? documents[0]?.collection?.id ?? null : null
+  } catch (e) {
+    console.error('Failed to look up the only collection of a type', e)
+    return null
+  }
+}
+
+let latestTab = activeTab.value
+
+// A tab with a single collection (e.g. BIAY) opens it, rather than a list of
+// one to tap through. The facet counts date from when the page loaded, so the
+// count is checked again first. While searching, tabs only filter the results.
+async function onTab(tab: string) {
+  latestTab = tab
+  const facet = typeFacets.value.find(f => formatTypeName(f.value) === tab)
+  if (facet?.count === 1 && !searchQuery.value) {
+    const id = await findOnlyCollection(facet.value)
+    // Another tab was picked while this was looking.
+    if (latestTab !== tab) return
+    if (id) {
+      await router.push(`/cms/collections/${id}`)
+      return
+    }
+  }
+  activeTab.value = tab
+}
+
 const collectionsGql = gql`
   query GetAllCollections($query: String!, $filter: String!, $limit: Int!, $offset: Int!, $sort: [String!]) {
     search {
@@ -364,7 +417,7 @@ const columns: GlassTableColumn[] = [
         :subtitle="`${totalHits.toLocaleString()} total`"
         :tabs="tabs"
         :active-tab="activeTab"
-        @tab="activeTab = $event"
+        @tab="onTab"
       >
         <template #actions>
           <AddCollectionMenu

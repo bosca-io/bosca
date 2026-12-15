@@ -7,6 +7,8 @@ import type { GlassTableColumn, OverflowMenuItem, SelectOption } from '@bosca/ui
 import type { OrderingInput, Profile, Collection as GqlCollection } from '~/types/graphql'
 import { AttributeLocation, AttributeType, Order } from '~/types/graphql'
 import { applyAttributes } from '~/utils/editor/attributes'
+import { attributeParentIds, connectedParentIds, diffAttributeParents } from '~/utils/editor/attributeParents'
+import { captureYDocRevision, markYDocSaved } from '~/utils/editor/ydoc'
 import {
   ORDERING_PRESET_HINTS,
   ORDERING_PRESET_OPTIONS,
@@ -520,6 +522,17 @@ const uploader = useUploader()
 // a template change (a different set of fields) needs a remount to show the
 // new fields. Bumped by onSave when the template actually changed.
 const attributesEditorKey = ref(0)
+
+// The parents the sidebar's COLLECTION attributes (e.g. Contributors) were
+// showing when the editor loaded or last saved. onSave compares against it to
+// tell which ones were picked or taken out since.
+let connectedParents = new Set<string>()
+
+function captureConnectedParents(picked: ReadonlySet<string> = attributeParentIds(attributeStates)) {
+  connectedParents = connectedParentIds(picked, (collection.value?.parentCollections ?? []).map(p => p.id))
+}
+
+watch(ydocReady, (ready) => { if (ready) captureConnectedParents() }, { immediate: true })
 
 const itemsOffset = ref(0)
 const itemsLimit = ref(25)
@@ -1188,11 +1201,15 @@ onBeforeUnmount(() => {
 // ── Save ─────────────────────────────────────────────────────────────────────
 async function onSave() {
   if (!collection.value) return
+  // Captured up front so an edit made while the save runs still counts as unsaved.
+  const doc = ydoc.value
+  const saveRevision = doc ? captureYDocRevision(doc) : null
 
   // Collapse the live (Yjs-backed) template attribute editors into a flat
   // attributes object, plus the metadata relationships implied by METADATA-type
-  // template attributes (e.g. images). Parent collections derived from template
-  // attributes are discarded — collection parents are managed by the Parents tab.
+  // template attributes (e.g. images). The parent list it builds is discarded:
+  // it is the full set to replace the parents with, which would also drop
+  // parents no field was showing. Only the fields' own changes are applied.
   const parentCollections: any[] = []
   const metadataRelationships: { id1: string; id2: string; relationship: string; attributes: any }[] = []
   applyAttributes(
@@ -1201,6 +1218,15 @@ async function onSave() {
     rawAttributes,
     parentCollections,
     metadataRelationships,
+  )
+
+  // Read before the first mutation: saving makes the server rewrite the
+  // collaborative document from the parents it has, which undoes new picks.
+  const pickedParents = attributeParentIds(attributeStates)
+  const parentChanges = diffAttributeParents(
+    pickedParents,
+    connectedParents,
+    collection.value.parentCollections.map(p => p.id),
   )
 
   saving.value = true
@@ -1255,6 +1281,13 @@ async function onSave() {
       languageTag: variantTag.value,
     })
 
+    for (const parentId of parentChanges.add) {
+      await gqlMutation(addParentCollectionGql, { id: collectionId.value, parentId, attributes: {} })
+    }
+    for (const parentId of parentChanges.remove) {
+      await gqlMutation(removeParentCollectionGql, { id: collectionId.value, parentId })
+    }
+
     const tmplId = selectedTemplate.value
     const templateChanged = !!tmplId && collection.value.templateMetadata?.id !== tmplId
     if (templateChanged) {
@@ -1275,12 +1308,17 @@ async function onSave() {
       })
     }
 
+    // A language variant keeps its "Unsaved changes" badge: the attributes sent
+    // for it above are the stored ones, so edits to them have not been saved.
+    if (doc && saveRevision && !v) markYDocSaved(doc, saveRevision)
+
     if (slugConflict) {
       toast.warn(`Collection saved. The slug "${slugConflict}" is already in use, so the slug was not changed.`)
     } else {
       toast.success('Collection saved')
     }
     await refresh()
+    captureConnectedParents(pickedParents)
     // refreshState() updates the template attributes; the composable rebuilds
     // the attribute map in a pre-flush watcher, which runs before the keyed
     // remount below renders — so the sidebar mounts with the new field set.
