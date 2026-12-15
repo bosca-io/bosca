@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, defineComponent, h, Suspense, nextTick, onMounted } from 'vue'
 import { getOperationAST, type DocumentNode } from 'graphql'
 import { mount, type VueWrapper } from '@vue/test-utils'
@@ -41,7 +41,7 @@ const collection = {
   categories: [],
   traits: [],
   ordering: [] as Array<Record<string, unknown>>,
-  parentCollections: [],
+  parentCollections: [] as Array<{ id: string; name: string; attributes: Record<string, unknown> }>,
   metadataRelationships: [],
   languageVariants: [],
   templateMetadata: { id: 'tmpl-1', version: 1, collectionTemplate: { attributes: [] } },
@@ -88,11 +88,12 @@ vi.stubGlobal('useToast', () => mockToast)
 vi.stubGlobal('useWorkflowValidation', () => ({ canPublish: ref(false), validateBeforeTransition: vi.fn().mockResolvedValue(true) }))
 vi.stubGlobal('usePreviewableUrl', () => ({ canPreview: ref(false), load: vi.fn() }))
 
+const attributeStates = new Map<string, Record<string, unknown>>()
 const fakeYdoc = { getText: () => ({ getAttribute: () => 'false', observe: () => {}, unobserve: () => {} }) }
 vi.stubGlobal('useCollaborationAndAttributes', () => ({
   ydoc: ref(fakeYdoc),
   ready: ref(true),
-  attributes: new Map(),
+  attributes: attributeStates,
   parentCollections: ref([]),
   relationships: ref([]),
   rawAttributes: ref({}),
@@ -305,6 +306,54 @@ describe('Collection detail page', () => {
     await clickButton(wrapper, 'Save')
     expect(mockRefresh).toHaveBeenCalled()
     expect(editorMounts).toBe(1)
+  })
+
+  describe('Contributors', () => {
+    const author = (id: string) => ({ id, name: id, attributes: { type: 'Author' } })
+    const act = { id: 'act-1', name: 'Act I', attributes: { type: 'Standard' } }
+
+    function setContributors(ids: string[]) {
+      attributeStates.set('contributors', {
+        key: 'contributors',
+        type: 'COLLECTION',
+        list: true,
+        configuration: { type: 'Author' },
+        collections: ids.map(id => ({ id, name: id })),
+        collection: null,
+      })
+    }
+
+    function parentMutations() {
+      return mockMutation.mock.calls
+        .map(([doc, vars]) => ({ name: getOperationAST(doc as DocumentNode)?.name?.value, parentId: (vars as { parentId?: string })?.parentId }))
+        .filter(c => c.name === 'AddParentCollection' || c.name === 'RemoveParentCollection')
+    }
+
+    beforeEach(() => { mockMutation.mockClear() })
+    afterEach(() => {
+      attributeStates.clear()
+      collection.parentCollections = []
+    })
+
+    it('connects picked contributors and disconnects ones taken out, leaving other parents alone', async () => {
+      collection.parentCollections = [author('louie'), act]
+      setContributors(['louie'])
+      const wrapper = await mountPage()
+      setContributors(['ben'])
+      await clickButton(wrapper, 'Save')
+      expect(parentMutations()).toEqual([
+        { name: 'AddParentCollection', parentId: 'ben' },
+        { name: 'RemoveParentCollection', parentId: 'louie' },
+      ])
+    })
+
+    it('leaves parents untouched when the contributors were not changed', async () => {
+      collection.parentCollections = [author('louie'), act]
+      setContributors(['louie'])
+      const wrapper = await mountPage()
+      await clickButton(wrapper, 'Save')
+      expect(parentMutations()).toEqual([])
+    })
   })
 
   describe('Slug', () => {
