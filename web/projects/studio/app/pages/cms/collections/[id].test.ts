@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ref, defineComponent, h, Suspense, nextTick, onMounted } from 'vue'
+import { ref, shallowRef, defineComponent, h, Suspense, nextTick, onMounted } from 'vue'
+import * as Y from 'yjs'
 import { getOperationAST, type DocumentNode } from 'graphql'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import CollectionDetail from './[id].vue'
+import { trackYDocChanges } from '~/utils/editor/ydoc'
 
 vi.mock('sortablejs', () => ({ default: { create: vi.fn(() => ({ destroy: vi.fn() })) } }))
 vi.mock('json-editor-vue', () => ({
@@ -25,7 +27,7 @@ const collection = {
   slug: 'anger',
   name: 'Anger',
   languageTag: 'en',
-  languageVariant: null,
+  languageVariant: null as Record<string, unknown> | null,
   attributes: { type: 'Emotions' },
   public: true,
   publicList: true,
@@ -89,9 +91,9 @@ vi.stubGlobal('useWorkflowValidation', () => ({ canPublish: ref(false), validate
 vi.stubGlobal('usePreviewableUrl', () => ({ canPreview: ref(false), load: vi.fn() }))
 
 const attributeStates = new Map<string, Record<string, unknown>>()
-const fakeYdoc = { getText: () => ({ getAttribute: () => 'false', observe: () => {}, unobserve: () => {} }) }
+let ydoc = new Y.Doc()
 vi.stubGlobal('useCollaborationAndAttributes', () => ({
-  ydoc: ref(fakeYdoc),
+  ydoc: shallowRef(ydoc),
   ready: ref(true),
   attributes: attributeStates,
   parentCollections: ref([]),
@@ -353,6 +355,55 @@ describe('Collection detail page', () => {
       const wrapper = await mountPage()
       await clickButton(wrapper, 'Save')
       expect(parentMutations()).toEqual([])
+    })
+  })
+
+  describe('Unsaved changes', () => {
+    const unsaved = () => ydoc.getText('changes').getAttribute('changes') === 'true'
+    const edit = (value: string) => ydoc.getMap('textAttributes').set('description', value)
+
+    beforeEach(() => {
+      ydoc = new Y.Doc()
+      trackYDocChanges(ydoc)
+    })
+    afterEach(() => {
+      collection.languageVariant = null
+      mockMutation.mockReset().mockResolvedValue({})
+    })
+
+    it('are cleared by a save', async () => {
+      const wrapper = await mountPage()
+      edit('New')
+      expect(unsaved()).toBe(true)
+      await clickButton(wrapper, 'Save')
+      expect(unsaved()).toBe(false)
+      edit('Newer')
+      expect(unsaved()).toBe(true)
+    })
+
+    it('remain when the save fails', async () => {
+      const wrapper = await mountPage()
+      edit('New')
+      mockMutation.mockRejectedValue(new Error('nope'))
+      await clickButton(wrapper, 'Save')
+      expect(unsaved()).toBe(true)
+    })
+
+    it('remain for an edit made while the save was running', async () => {
+      const wrapper = await mountPage()
+      edit('New')
+      mockMutation.mockImplementationOnce(async () => { edit('Typed during the save'); return {} })
+      await clickButton(wrapper, 'Save')
+      expect(unsaved()).toBe(true)
+    })
+
+    it('remain on a language variant, whose attribute edits are not saved', async () => {
+      collection.languageVariant = { languageTag: 'es', name: 'Ira', attributes: {}, workflow, metadataRelationships: [] }
+      const wrapper = await mountPage()
+      edit('Nuevo')
+      await clickButton(wrapper, 'Save')
+      expect(mockToast.success).toHaveBeenCalled()
+      expect(unsaved()).toBe(true)
     })
   })
 

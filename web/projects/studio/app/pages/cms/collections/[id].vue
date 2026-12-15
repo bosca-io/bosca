@@ -8,6 +8,7 @@ import type { OrderingInput, Profile, Collection as GqlCollection } from '~/type
 import { AttributeLocation, AttributeType, Order } from '~/types/graphql'
 import { applyAttributes } from '~/utils/editor/attributes'
 import { attributeParentIds, connectedParentIds, diffAttributeParents } from '~/utils/editor/attributeParents'
+import { captureYDocRevision, markYDocSaved } from '~/utils/editor/ydoc'
 import {
   ORDERING_PRESET_HINTS,
   ORDERING_PRESET_OPTIONS,
@@ -1200,6 +1201,9 @@ onBeforeUnmount(() => {
 // ── Save ─────────────────────────────────────────────────────────────────────
 async function onSave() {
   if (!collection.value) return
+  // Captured up front so an edit made while the save runs still counts as unsaved.
+  const doc = ydoc.value
+  const saveRevision = doc ? captureYDocRevision(doc) : null
 
   // Collapse the live (Yjs-backed) template attribute editors into a flat
   // attributes object, plus the metadata relationships implied by METADATA-type
@@ -1303,6 +1307,10 @@ async function onSave() {
         languageTag: variantTag.value,
       })
     }
+
+    // A language variant keeps its "Unsaved changes" badge: the attributes sent
+    // for it above are the stored ones, so edits to them have not been saved.
+    if (doc && saveRevision && !v) markYDocSaved(doc, saveRevision)
 
     if (slugConflict) {
       toast.warn(`Collection saved. The slug "${slugConflict}" is already in use, so the slug was not changed.`)
