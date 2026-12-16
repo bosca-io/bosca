@@ -261,12 +261,14 @@ interface MetadataService : PermissionService<Metadata, UUID>, TransitioningServ
 
     /**
      * Creates an unpublished copy of a document or guide in its authorized parent collections.
+     * When [slug] is supplied, the copy gets that exact slug or the operation fails.
      * Guide steps and modules receive new documents. [verifyGuideDocument] checks access to each
      * source step or module before its document is copied.
      */
     suspend fun duplicate(
         source: Metadata,
         name: String,
+        slug: String?,
         parents: List<Collection>,
         verifyGuideDocument: suspend (Metadata) -> Unit,
     ): Metadata

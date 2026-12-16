@@ -2,7 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue'
 import type * as Y from 'yjs'
 import type { YMapEvent } from 'yjs'
 import { getYDocSlugs } from '~/utils/editor/ydoc'
-import { resolveAutoSlug } from '~/utils/slug'
+import { isPlaceholderSlug, isSlugGeneratedFrom, resolveAutoSlug } from '~/utils/slug'
 
 export interface AutoSlugItem {
   id: string
@@ -58,9 +58,13 @@ export function useAutoSlug(options: AutoSlugOptions) {
   const currentSlug = computed(() => {
     const item = options.item()
     if (!item) return ''
+    // Copies can arrive with a chosen slug before the collaborative editor has opened.
+    const hasCustomSlug = !!item.slug && !pendingTitle.value
+      && !isPlaceholderSlug(item.slug, options.placeholders, item.id)
+      && !isSlugGeneratedFrom(item.slug, item.savedTitle, item.id)
     return resolveAutoSlug({
       ...item,
-      manual: hasManualSlug.value,
+      manual: hasManualSlug.value || hasCustomSlug,
       pendingTitle: pendingTitle.value,
       placeholders: options.placeholders,
     })

@@ -124,7 +124,13 @@ class MetadataMutationController(
     }
 
     @Field
-    suspend fun duplicate(authentication: AuthenticationContext, id: UUID, version: Int, name: String): Metadata = transaction {
+    suspend fun duplicate(
+        authentication: AuthenticationContext,
+        id: UUID,
+        version: Int,
+        name: String,
+        slug: String?,
+    ): Metadata = transaction {
         val source = service.getById(id, version)?.takeUnless { it.deleted }
             ?: throw NoSuchElementException("Metadata not found: $id")
         permissionEvaluator.verifyAllowed(authentication, source, PermissionAction.EDIT)
@@ -138,7 +144,7 @@ class MetadataMutationController(
                 error("Collection items are locked: ${parent.name}")
             }
         }
-        service.duplicate(source, name, parents) { document ->
+        service.duplicate(source, name, slug, parents) { document ->
             permissionEvaluator.verifyAllowed(authentication, document, PermissionAction.EDIT)
         }
     }

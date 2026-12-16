@@ -13171,9 +13171,9 @@ type MetadataMutation {
   """
   documentTemplate(metadataId: UUID!, metadataVersion: Int!): DocumentTemplateMutation!
   """
-  Duplicate a saved document or guide and its collection memberships as unpublished content
+  Duplicate a saved document or guide and its collection memberships as unpublished content. An explicit slug must be available.
   """
-  duplicate(id: UUID!, name: String!, version: Int!): Metadata!
+  duplicate(id: UUID!, name: String!, slug: String, version: Int!): Metadata!
   """Update an existing metadata item with new values"""
   edit(id: UUID!, metadata: MetadataInput!): Metadata!
   """Update an existing relationship between metadata items"""

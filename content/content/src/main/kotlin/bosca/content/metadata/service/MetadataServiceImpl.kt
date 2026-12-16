@@ -432,7 +432,15 @@ class MetadataServiceImpl(
         MetadataUpdated(getById(id) ?: error("missing metadata $id")).dispatch()
     }
 
-    override suspend fun add(parent: Collection?, collectionItemAttributes: JsonElement?, input: MetadataInput): Metadata = transaction {
+    override suspend fun add(parent: Collection?, collectionItemAttributes: JsonElement?, input: MetadataInput): Metadata =
+        add(parent, collectionItemAttributes, input, exactSlug = false)
+
+    private suspend fun add(
+        parent: Collection?,
+        collectionItemAttributes: JsonElement?,
+        input: MetadataInput,
+        exactSlug: Boolean,
+    ): Metadata = transaction {
         if (parent?.id != input.parentCollectionId) {
             error("Parent collection id does not match")
         }
@@ -514,21 +522,14 @@ class MetadataServiceImpl(
             traits.addTrait(id, it.id)
         }
 
-        if (input.slug.isNullOrBlank()) {
-            val slug = slugService.createSlug(metadata.name)
-            slugService.add(
-                Slug(
-                    metadataId = id,
-                    slug = slug,
-                )
-            )
+        val slug = Slug(
+            metadataId = id,
+            slug = input.slug?.takeUnless { it.isBlank() } ?: slugService.createSlug(metadata.name),
+        )
+        if (exactSlug) {
+            slugService.addExact(slug)
         } else {
-            slugService.add(
-                Slug(
-                    metadataId = id,
-                    slug = input.slug ?: error("missing slug"),
-                )
-            )
+            slugService.add(slug)
         }
 
         MetadataCreated(metadata).dispatch()
@@ -539,20 +540,20 @@ class MetadataServiceImpl(
     override suspend fun duplicate(
         source: Metadata,
         name: String,
+        slug: String?,
         parents: List<Collection>,
         verifyGuideDocument: suspend (Metadata) -> Unit,
     ): Metadata = transaction {
         val copyName = name.trim()
         require(copyName.isNotEmpty()) { "A name is required for the copy" }
+        val copySlug = slug?.trim()
+        require(copySlug == null || copySlug.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*"))) {
+            "Slug must contain lowercase letters or numbers separated by hyphens"
+        }
         require(source.contentType == "bosca/v-document" || source.contentType == "bosca/v-guide") {
             "Only documents and guides can be duplicated"
         }
         val document = requireDocument(source)
-        val guide = if (source.contentType == "bosca/v-guide") {
-            duplicateGuide(source, verifyGuideDocument)
-        } else {
-            null
-        }
         val content = document.content
         val root = content?.document as? ProseMirrorDocument
         val headingIndex = root?.content?.indexOfFirst { it is HeadingNode && it.attributes.level == 1 } ?: -1
@@ -568,8 +569,11 @@ class MetadataServiceImpl(
             source,
             copyName,
             DocumentInput(document.templateMetadataId, document.templateMetadataVersion, copyName, renamedContent),
-            guide,
+            copySlug,
         )
+        if (source.contentType == "bosca/v-guide") {
+            guideService.addGuide(copy.id, copy.version, duplicateGuide(source, verifyGuideDocument))
+        }
         for (parent in parents) {
             val item = collectionService.getCollectionMetadataItem(parent.id, source.id)
             collectionService.addMetadataItem(parent.id, copy.id, item.attributes)
@@ -608,7 +612,7 @@ class MetadataServiceImpl(
         source: Metadata,
         name: String,
         document: DocumentInput,
-        guide: GuideInput? = null,
+        slug: String? = null,
     ): Metadata {
         val attributes = (source.attributes as? JsonObject)?.let { JsonObject(it - "published") }
         val copy = add(
@@ -618,9 +622,9 @@ class MetadataServiceImpl(
                 name = name,
                 languageTag = source.languageTag,
                 contentType = source.contentType,
+                slug = slug,
                 attributes = attributes ?: JsonObject(emptyMap()),
                 document = document,
-                guide = guide,
                 labels = source.labels,
                 traitIds = getTraitIds(source.id),
                 categoryIds = getCategories(source.id).map { it.id },
@@ -628,6 +632,7 @@ class MetadataServiceImpl(
                 searchable = source.searchable,
                 recommendable = source.recommendable,
             ),
+            exactSlug = slug != null,
         )
         for (permission in getPermissions(source)) {
             addPermission(PermissionInput(entityId = copy.id, groupId = permission.groupId, action = permission.action))

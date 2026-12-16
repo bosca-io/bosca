@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import SlugInput from '../../../../../packages/ui/src/components/SlugInput.vue'
 import DuplicateContentModal from './DuplicateContentModal.vue'
 
 const mutation = vi.fn()
@@ -18,7 +19,9 @@ function mountModal(kind: 'Guide' | 'Document', hasUnsavedChanges = false) {
       save,
     },
     global: {
+      components: { SlugInput },
       stubs: {
+        Icon: true,
         Modal: { template: '<div><slot /><slot name="footer" /></div>' },
         Button: { template: '<button><slot /></button>' },
         TextInput: {
@@ -37,19 +40,39 @@ beforeEach(() => {
 })
 
 describe('DuplicateContentModal', () => {
-  it('duplicates the selected guide version using only its proposed name', async () => {
+  it('previews a slug from the name and submits it with the selected guide version', async () => {
     const modal = mountModal('Guide')
-    const input = modal.get('input')
-    expect(input.element.value).toBe('Copy of Original')
-    await input.setValue('  New Guide  ')
+    const [name, slug] = modal.findAll('input')
+    expect(name!.element.value).toBe('Copy of Original')
+    expect(slug!.element.value).toBe('copy-of-original')
+    await name!.setValue('  New Guide  ')
+    expect(slug!.element.value).toBe('new-guide')
     await modal.get('button:last-child').trigger('click')
     await flushPromises()
 
     expect(save).not.toHaveBeenCalled()
     expect(mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
-      id: 'original', version: 3, name: 'New Guide',
+      id: 'original', version: 3, name: 'New Guide', slug: 'new-guide',
     })
     expect(modal.emitted('created')).toEqual([['copy']])
+  })
+
+  it('keeps a slug override through name edits and resets it on request', async () => {
+    const modal = mountModal('Document')
+    const [name, slug] = modal.findAll('input')
+    await slug!.setValue('Custom URL')
+    await name!.setValue('Renamed Document')
+    expect(slug!.element.value).toBe('custom-url')
+    await modal.get('button[title="Reset to auto-generated slug"]').trigger('click')
+    expect(slug!.element.value).toBe('renamed-document')
+    await slug!.setValue('chosen-url')
+    const submit = modal.findAll('button').find(button => button.text() === 'Duplicate')
+    expect(submit).toBeDefined()
+    await submit!.trigger('click')
+    await flushPromises()
+    expect(mutation).toHaveBeenCalledWith(expect.anything(), {
+      id: 'original', version: 3, name: 'Renamed Document', slug: 'chosen-url',
+    })
   })
 
   it('saves document edits before calling the mutation', async () => {

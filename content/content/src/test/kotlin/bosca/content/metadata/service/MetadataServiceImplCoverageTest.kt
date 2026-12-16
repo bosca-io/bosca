@@ -84,7 +84,9 @@ import bosca.serialization.OffsetDateTimeSerializer
 import bosca.serialization.UUID
 import bosca.serialization.UUIDSerializer
 import bosca.sharedqueue.jobs.JobQueue
+import bosca.slug.repository.SlugRepositoryImpl
 import bosca.slug.service.SlugService
+import bosca.slug.service.SlugServiceImpl
 import bosca.storage.service.ObjectStorageService
 import bosca.test.ContentTestInfrastructure
 import bosca.trait.service.TraitService
@@ -432,6 +434,8 @@ class MetadataServiceImplCoverageTest {
         coEvery { documentService.getDocument(any(), any()) } coAnswers {
             documents.getDocument(firstArg(), secondArg())
         }
+        val slugs = SlugServiceImpl(SlugRepositoryImpl())
+        coEvery { slugService.addExact(any()) } coAnswers { slugs.addExact(firstArg()) }
         val groups = GroupEvaluator(mockk())
         val controller = MetadataMutationController(
             service, collectionService, MetadataPermissionEvaluator(service, mockk(), groups),
@@ -476,7 +480,7 @@ class MetadataServiceImplCoverageTest {
             type MetadataMutation { $mutations }
             $documentInput
             $sync
-        """.trimIndent(), wiring))
+        """.trimIndent(), wiring), exceptionHandler = bosca.graphql.ExceptionHandler())
         suspend fun execute(query: String, variables: JsonObject, authentication: AuthenticationContext = auth(true)) = withRequest {
             graphql.execute(GraphQLRequest(query, variables = variables, context = GraphQLContext(mapOf("authenticationContext" to authentication))))
         }
@@ -535,8 +539,11 @@ class MetadataServiceImplCoverageTest {
         assertFalse(finalMetadata.public)
         assertEquals("pending", finalMetadata.workflowStateId)
 
-        val duplicate = "mutation(\$id: UUID!) { metadata { duplicate(id: \$id, version: 1, name: \"Copy of Revised\") { id } } }"
-        val duplicateVariables = buildJsonObject { put("id", id.toString()) }
+        val duplicate = "mutation(\$id: UUID!, \$slug: String!) { metadata { duplicate(id: \$id, version: 1, name: \"Copy of Revised\", slug: \$slug) { id } } }"
+        val duplicateVariables = buildJsonObject {
+            put("id", id.toString())
+            put("slug", "custom-article")
+        }
         assertTrue(execute(duplicate, duplicateVariables, auth(false)).errors.isNotEmpty())
         val duplicated = execute(duplicate, duplicateVariables)
         assertTrue(duplicated.errors.isEmpty(), duplicated.errors.toString())
@@ -548,6 +555,16 @@ class MetadataServiceImplCoverageTest {
         assertEquals(template.id, copyDocument.templateMetadataId)
         assertEquals(MarkdownConverter.fromMarkdown(markdown.replaceFirst("# Revised", "# Copy of Revised")), copyDocument.content)
         assertEquals(finalDocument.content, withRequest { documents.getDocument(id, 1) }?.content)
+        assertEquals("custom-article", withRequest { slugs.getMetadataSlug(copyId) })
+        val collision = execute(duplicate, duplicateVariables)
+        assertTrue(collision.errors.any { "Slug already exists" in it.message }, collision.errors.toString())
+        assertEquals(copyId, withRequest { slugs.get("custom-article") }?.metadataId)
+        val copyCount = withRequest {
+            connection().useStatement("select count(*) from metadata where name = 'Copy of Revised'") { statement ->
+                statement.executeQuery().use { result -> result.next(); result.getInt(1) }
+            }
+        }
+        assertEquals(1, copyCount)
     }
 
     @Test
@@ -1795,14 +1812,14 @@ class MetadataServiceImplCoverageTest {
         }
         val originalCounts = rowCounts()
         val failure = assertFailsWith<IllegalStateException> {
-            withRequest { service.duplicate(source, "Guide copy", parents) {} }
+            withRequest { service.duplicate(source, "Guide copy", null, parents) {} }
         }
         assertEquals("Injected collection write failure", failure.message)
         assertEquals(originalCounts, rowCounts())
         failLastMembership = false
 
         val checkedDocuments = mutableListOf<UUID>()
-        val copy = withRequest { service.duplicate(source, " Guide copy ", parents) { checkedDocuments.add(it.id) } }
+        val copy = withRequest { service.duplicate(source, " Guide copy ", null, parents) { checkedDocuments.add(it.id) } }
         assertNotEquals(source.id, copy.id)
         assertEquals("Guide copy", copy.name)
         assertFalse(copy.public)

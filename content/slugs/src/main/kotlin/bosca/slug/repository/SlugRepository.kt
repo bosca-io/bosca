@@ -14,6 +14,9 @@ interface SlugRepository {
     @Query("insert into slugs (profile_id, collection_id, language_tag, metadata_id, slug) values (:profileId, :collectionId, :languageTag, :metadataId, :slug) returning *")
     suspend fun add(slug: Slug): Slug
 
+    @Query("insert into slugs (profile_id, collection_id, language_tag, metadata_id, slug) values (:profileId, :collectionId, :languageTag, :metadataId, :slug) on conflict (slug) do nothing returning *")
+    suspend fun addIfAvailable(slug: Slug): Slug?
+
     @Query("select * from slugs where profile_id = :id")
     suspend fun getSlugByProfileId(id: UUID): Slug?
 

@@ -181,8 +181,8 @@ type MetadataMutation {
     "Access AI-powered mutation operations for metadata items"
     ai: MetadataAIMutation!
 
-    "Duplicate a saved document or guide and its collection memberships as unpublished content"
-    duplicate(id: UUID!, version: Int!, name: String!): Metadata!
+    "Duplicate a saved document or guide and its collection memberships as unpublished content. An explicit slug must be available."
+    duplicate(id: UUID!, version: Int!, name: String!, slug: String): Metadata!
 
     "Create a new metadata item, optionally placing it in a collection with attributes and marking it as ready"
     add(metadata: MetadataInput!, collectionItemAttributes: JSON, setReady: Boolean): Metadata!
