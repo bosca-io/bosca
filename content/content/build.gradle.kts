@@ -72,6 +72,7 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.testcontainers)
     testImplementation(project(":bosca-core:test-support"))
+    testImplementation(project(":content:slugs"))
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.okhttp.mockwebserver)
 }

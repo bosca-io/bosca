@@ -47,6 +47,7 @@ import bosca.content.metadata.model.MetadataCategory
 import bosca.content.metadata.model.MetadataInput
 import bosca.content.metadata.model.MetadataPermission
 import bosca.content.metadata.model.MetadataProfile
+import bosca.content.metadata.model.MetadataProfileInput
 import bosca.content.metadata.model.MetadataRelationship
 import bosca.content.metadata.model.MetadataRelationshipInput
 import bosca.content.metadata.model.MetadataSupplementary
@@ -76,6 +77,9 @@ import bosca.jobs.enqueue
 import bosca.di.annotation.InternalDI
 import bosca.di.ObjectProvider
 import bosca.di.provideProvider
+import bosca.documents.Document as ProseMirrorDocument
+import bosca.documents.HeadingNode
+import bosca.documents.TextNode
 import bosca.graphql.Batch
 import bosca.graphql.BatchMapper
 import bosca.security.model.EntityPermission
@@ -428,7 +432,15 @@ class MetadataServiceImpl(
         MetadataUpdated(getById(id) ?: error("missing metadata $id")).dispatch()
     }
 
-    override suspend fun add(parent: Collection?, collectionItemAttributes: JsonElement?, input: MetadataInput): Metadata = transaction {
+    override suspend fun add(parent: Collection?, collectionItemAttributes: JsonElement?, input: MetadataInput): Metadata =
+        add(parent, collectionItemAttributes, input, exactSlug = false)
+
+    private suspend fun add(
+        parent: Collection?,
+        collectionItemAttributes: JsonElement?,
+        input: MetadataInput,
+        exactSlug: Boolean,
+    ): Metadata = transaction {
         if (parent?.id != input.parentCollectionId) {
             error("Parent collection id does not match")
         }
@@ -510,26 +522,125 @@ class MetadataServiceImpl(
             traits.addTrait(id, it.id)
         }
 
-        if (input.slug.isNullOrBlank()) {
-            val slug = slugService.createSlug(metadata.name)
-            slugService.add(
-                Slug(
-                    metadataId = id,
-                    slug = slug,
-                )
-            )
+        val slug = Slug(
+            metadataId = id,
+            slug = input.slug?.takeUnless { it.isBlank() } ?: slugService.createSlug(metadata.name),
+        )
+        if (exactSlug) {
+            slugService.addExact(slug)
         } else {
-            slugService.add(
-                Slug(
-                    metadataId = id,
-                    slug = input.slug ?: error("missing slug"),
-                )
-            )
+            slugService.add(slug)
         }
 
         MetadataCreated(metadata).dispatch()
         // TODO: update etag
         metadata
+    }
+
+    override suspend fun duplicate(
+        source: Metadata,
+        name: String,
+        slug: String?,
+        parents: List<Collection>,
+        verifyGuideDocument: suspend (Metadata) -> Unit,
+    ): Metadata = transaction {
+        val copyName = name.trim()
+        require(copyName.isNotEmpty()) { "A name is required for the copy" }
+        val copySlug = slug?.trim()
+        require(copySlug == null || copySlug.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*"))) {
+            "Slug must contain lowercase letters or numbers separated by hyphens"
+        }
+        require(source.contentType == "bosca/v-document" || source.contentType == "bosca/v-guide") {
+            "Only documents and guides can be duplicated"
+        }
+        val document = requireDocument(source)
+        val content = document.content
+        val root = content?.document as? ProseMirrorDocument
+        val headingIndex = root?.content?.indexOfFirst { it is HeadingNode && it.attributes.level == 1 } ?: -1
+        val renamedContent = if (content != null && root != null && headingIndex >= 0) {
+            val nodes = root.content.toMutableList()
+            val heading = nodes[headingIndex] as HeadingNode
+            nodes[headingIndex] = heading.copy(content = listOf(TextNode(text = copyName)))
+            content.copy(document = root.copy(content = nodes))
+        } else {
+            content
+        }
+        val copy = duplicateDocument(
+            source,
+            copyName,
+            DocumentInput(document.templateMetadataId, document.templateMetadataVersion, copyName, renamedContent),
+            copySlug,
+        )
+        if (source.contentType == "bosca/v-guide") {
+            guideService.addGuide(copy.id, copy.version, duplicateGuide(source, verifyGuideDocument))
+        }
+        for (parent in parents) {
+            val item = collectionService.getCollectionMetadataItem(parent.id, source.id)
+            collectionService.addMetadataItem(parent.id, copy.id, item.attributes)
+        }
+        copy
+    }
+
+    private suspend fun duplicateGuide(
+        source: Metadata,
+        verifyDocument: suspend (Metadata) -> Unit,
+    ): GuideInput {
+        val guide = guideService.getGuide(source.id, source.version) ?: error("Guide details are missing")
+
+        suspend fun copyDocument(id: UUID?, version: Int?): Metadata {
+            require(id != null && version != null) { "A guide document reference is missing" }
+            val metadata = getById(id, version)?.takeUnless { it.deleted } ?: error("Guide document is unavailable")
+            verifyDocument(metadata)
+            return duplicateDocument(metadata, metadata.name, requireDocument(metadata).toInput())
+        }
+
+        val steps = guideService.getGuideSteps(source.id, source.version).map { step ->
+            val stepCopy = copyDocument(step.stepMetadataId, step.stepMetadataVersion)
+            val modules = guideService.getGuideStepModules(source.id, source.version, step.id).map { module ->
+                val moduleCopy = copyDocument(module.moduleMetadataId, module.moduleMetadataVersion)
+                GuideStepModuleInput(moduleMetadataId = moduleCopy.id, moduleMetadataVersion = moduleCopy.version)
+            }
+            GuideStepInput(stepMetadataId = stepCopy.id, stepMetadataVersion = stepCopy.version, modules = modules)
+        }
+        return GuideInput(guide.type, guide.rrule, steps, guide.templateMetadataId, guide.templateMetadataVersion)
+    }
+
+    private suspend fun requireDocument(metadata: Metadata): Document =
+        documentService.getDocument(metadata.id, metadata.version) ?: error("Document is unavailable")
+
+    private suspend fun duplicateDocument(
+        source: Metadata,
+        name: String,
+        document: DocumentInput,
+        slug: String? = null,
+    ): Metadata {
+        val attributes = (source.attributes as? JsonObject)?.let { JsonObject(it - "published") }
+        val copy = add(
+            null,
+            null,
+            MetadataInput(
+                name = name,
+                languageTag = source.languageTag,
+                contentType = source.contentType,
+                slug = slug,
+                attributes = attributes ?: JsonObject(emptyMap()),
+                document = document,
+                labels = source.labels,
+                traitIds = getTraitIds(source.id),
+                categoryIds = getCategories(source.id).map { it.id },
+                profiles = getProfiles(source.id).map { MetadataProfileInput(it.profileId, it.relationship) },
+                searchable = source.searchable,
+                recommendable = source.recommendable,
+            ),
+            exactSlug = slug != null,
+        )
+        for (permission in getPermissions(source)) {
+            addPermission(PermissionInput(entityId = copy.id, groupId = permission.groupId, action = permission.action))
+        }
+        for (relationship in getRelationships(source.id)) {
+            addRelationship(relationship.copy(metadataId1 = copy.id, attributes = relationship.attributes ?: JsonObject(emptyMap())))
+        }
+        return copy
     }
 
     override suspend fun setPublic(metadata: Metadata, public: Boolean) {

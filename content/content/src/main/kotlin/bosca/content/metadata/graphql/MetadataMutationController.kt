@@ -124,6 +124,32 @@ class MetadataMutationController(
     }
 
     @Field
+    suspend fun duplicate(
+        authentication: AuthenticationContext,
+        id: UUID,
+        version: Int,
+        name: String,
+        slug: String?,
+    ): Metadata = transaction {
+        val source = service.getById(id, version)?.takeUnless { it.deleted }
+            ?: throw NoSuchElementException("Metadata not found: $id")
+        permissionEvaluator.verifyAllowed(authentication, source, PermissionAction.EDIT)
+        val parents = service.getParents(source.id)
+        if (parents.isEmpty()) {
+            groupEvaluator.verifyHasEditorGroup(authentication)
+        }
+        for (parent in parents) {
+            collectionPermissionEvaluator.verifyAllowed(authentication, parent, PermissionAction.EDIT)
+            if (parent.itemsLocked && !groupEvaluator.hasEditorGroup(authentication)) {
+                error("Collection items are locked: ${parent.name}")
+            }
+        }
+        service.duplicate(source, name, slug, parents) { document ->
+            permissionEvaluator.verifyAllowed(authentication, document, PermissionAction.EDIT)
+        }
+    }
+
+    @Field
     suspend fun add(
         authentication: AuthenticationContext,
         metadata: MetadataInput,

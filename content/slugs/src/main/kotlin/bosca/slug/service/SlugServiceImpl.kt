@@ -108,6 +108,12 @@ class SlugServiceImpl(private val repository: SlugRepository) : SlugService {
         return added
     }
 
+    override suspend fun addExact(slug: Slug): Slug {
+        val added = requireNotNull(repository.addIfAvailable(slug)) { "Slug already exists" }
+        removeFromCache(added)
+        return added
+    }
+
     override suspend fun get(slug: String) = slugById.get(slug)
 
     override suspend fun getMetadataSlug(id: UUID): String? = slugByMetadataId.get(MetadataCacheKeyId(id))

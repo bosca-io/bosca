@@ -17526,6 +17526,8 @@ export type MetadataMutation = {
   detachSupplementary: Scalars['Boolean']['output'];
   /** Access document template mutation operations for a specific metadata item and version */
   documentTemplate: DocumentTemplateMutation;
+  /** Duplicate a saved document or guide and its collection memberships as unpublished content. An explicit slug must be available. */
+  duplicate: Metadata;
   /** Update an existing metadata item with new values */
   edit: Metadata;
   /** Update an existing relationship between metadata items */
@@ -17854,6 +17856,15 @@ export type MetadataMutation_DetachSupplementaryArgs = {
 export type MetadataMutation_DocumentTemplateArgs = {
   metadataId: Scalars['UUID']['input'];
   metadataVersion: Scalars['Int']['input'];
+};
+
+
+/** Mutation operations for managing metadata items, their content, relationships, permissions, templates, and workflow states */
+export type MetadataMutation_DuplicateArgs = {
+  id: Scalars['UUID']['input'];
+  name: Scalars['String']['input'];
+  slug?: InputMaybe<Scalars['String']['input']>;
+  version: Scalars['Int']['input'];
 };
 
 

@@ -106,6 +106,16 @@ describe('useAutoSlug', () => {
     expect(persist).not.toHaveBeenCalled()
   })
 
+  it('preserves a custom slug when the copy has no collaboration state yet', async () => {
+    item = { ...item, slug: 'chosen-url', savedTitle: 'Copy of Advent' }
+    title.value = 'New Title'
+    const slug = setup()
+
+    expect(slug.currentSlug.value).toBe('chosen-url')
+    await slug.prepareSave()()
+    expect(persist).not.toHaveBeenCalled()
+  })
+
   it('leaves the slug alone when there is no item to manage', async () => {
     const slug = useAutoSlug({ ydoc: shallowRef(ydoc), item: () => null, placeholders: [], persist })
     expect(slug.currentSlug.value).toBe('')

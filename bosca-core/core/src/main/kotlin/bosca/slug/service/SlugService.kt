@@ -25,6 +25,11 @@ interface SlugService : Service {
     suspend fun add(slug: Slug): Slug
 
     /**
+     * Persists exactly the requested slug, failing if it is already in use.
+     */
+    suspend fun addExact(slug: Slug): Slug
+
+    /**
      * Looks up a [Slug] by its URL-friendly string value.
      *
      * @param slug the slug string to look up

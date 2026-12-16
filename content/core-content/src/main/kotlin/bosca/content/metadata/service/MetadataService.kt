@@ -260,6 +260,20 @@ interface MetadataService : PermissionService<Metadata, UUID>, TransitioningServ
     suspend fun add(parent: Collection?, collectionItemAttributes: JsonElement?, input: MetadataInput): Metadata
 
     /**
+     * Creates an unpublished copy of a document or guide in its authorized parent collections.
+     * When [slug] is supplied, the copy gets that exact slug or the operation fails.
+     * Guide steps and modules receive new documents. [verifyGuideDocument] checks access to each
+     * source step or module before its document is copied.
+     */
+    suspend fun duplicate(
+        source: Metadata,
+        name: String,
+        slug: String?,
+        parents: List<Collection>,
+        verifyGuideDocument: suspend (Metadata) -> Unit,
+    ): Metadata
+
+    /**
      * Controls the public visibility of a metadata entry.
      *
      * @param metadata the metadata entry to modify

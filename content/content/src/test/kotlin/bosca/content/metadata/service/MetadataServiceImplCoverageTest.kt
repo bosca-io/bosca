@@ -33,8 +33,16 @@ import bosca.cache.RequestCacheSerializerImpl
 import bosca.cache.asCoroutineContext
 import bosca.category.service.CategoryService
 import bosca.content.collection.model.Collection
+import bosca.content.collection.model.CollectionItem
+import bosca.content.collection.repository.CollectionItemRepositoryImpl
+import bosca.content.collection.repository.CollectionRepositoryImpl
 import bosca.content.collection.service.CollectionService
 import bosca.content.embedding.model.EmbeddingChunk
+import bosca.content.metadata.model.DocumentInput
+import bosca.content.metadata.model.GuideInput
+import bosca.content.metadata.model.GuideStepInput
+import bosca.content.metadata.model.GuideStepModuleInput
+import bosca.content.metadata.model.GuideType
 import bosca.content.metadata.model.Metadata
 import bosca.content.metadata.model.MetadataInput
 import bosca.content.metadata.model.MetadataRelationship
@@ -43,6 +51,9 @@ import bosca.content.metadata.model.MetadataSupplementaryInput
 import bosca.content.metadata.model.MetadataType
 import bosca.content.metadata.model.SourceStatus
 import bosca.content.metadata.repository.MetadataCategoryRepositoryImpl
+import bosca.content.metadata.repository.GuideRepositoryImpl
+import bosca.content.metadata.repository.GuideStepModuleRepositoryImpl
+import bosca.content.metadata.repository.GuideStepRepositoryImpl
 import bosca.content.metadata.repository.MetadataPermissionRepositoryImpl
 import bosca.content.metadata.repository.MetadataProfileRepositoryImpl
 import bosca.content.metadata.repository.MetadataRelationshipRepositoryImpl
@@ -73,7 +84,9 @@ import bosca.serialization.OffsetDateTimeSerializer
 import bosca.serialization.UUID
 import bosca.serialization.UUIDSerializer
 import bosca.sharedqueue.jobs.JobQueue
+import bosca.slug.repository.SlugRepositoryImpl
 import bosca.slug.service.SlugService
+import bosca.slug.service.SlugServiceImpl
 import bosca.storage.service.ObjectStorageService
 import bosca.test.ContentTestInfrastructure
 import bosca.trait.service.TraitService
@@ -111,6 +124,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.toJavaUuid
@@ -417,6 +431,11 @@ class MetadataServiceImplCoverageTest {
         coEvery { documentService.setDocument(any(), any(), any()) } coAnswers {
             documents.setDocument(firstArg(), secondArg(), thirdArg())
         }
+        coEvery { documentService.getDocument(any(), any()) } coAnswers {
+            documents.getDocument(firstArg(), secondArg())
+        }
+        val slugs = SlugServiceImpl(SlugRepositoryImpl())
+        coEvery { slugService.addExact(any()) } coAnswers { slugs.addExact(firstArg()) }
         val groups = GroupEvaluator(mockk())
         val controller = MetadataMutationController(
             service, collectionService, MetadataPermissionEvaluator(service, mockk(), groups),
@@ -438,7 +457,7 @@ class MetadataServiceImplCoverageTest {
         val metadataInput = requireNotNull(Regex("input MetadataInput \\{[^}]*}").find(metadataSdl)).value.lines()
             .filter { it.trim().substringBefore(':') in setOf("name", "languageTag", "contentType", "document") }.joinToString("\n")
         val mutations = metadataSdl.lines().filter {
-            it.trim().substringBefore('(') in setOf("add", "setMetadataDocument", "setMetadataMarkdown")
+            it.trim().substringBefore('(') in setOf("add", "duplicate", "setMetadataDocument", "setMetadataMarkdown")
         }.joinToString("\n")
         val wiring = RuntimeWiringBuilder().apply {
             scalar("UUID", bosca.graphql.scalars.UUID.Type)
@@ -447,7 +466,7 @@ class MetadataServiceImplCoverageTest {
             type("Mutation") { field("metadata") { MetadataMutation } }
             type("MetadataMutation") {
                 val fields = MetadataMutationControllerDispatcher(controller).type.fieldResolvers
-                for (name in listOf("add", "setMetadataDocument", "setMetadataMarkdown")) field(name, fields.getValue(name))
+                for (name in listOf("add", "duplicate", "setMetadataDocument", "setMetadataMarkdown")) field(name, fields.getValue(name))
             }
             type("Metadata") { field("id") { (it.source as Metadata).id } }
         }.build()
@@ -461,7 +480,7 @@ class MetadataServiceImplCoverageTest {
             type MetadataMutation { $mutations }
             $documentInput
             $sync
-        """.trimIndent(), wiring))
+        """.trimIndent(), wiring), exceptionHandler = bosca.graphql.ExceptionHandler())
         suspend fun execute(query: String, variables: JsonObject, authentication: AuthenticationContext = auth(true)) = withRequest {
             graphql.execute(GraphQLRequest(query, variables = variables, context = GraphQLContext(mapOf("authenticationContext" to authentication))))
         }
@@ -519,6 +538,33 @@ class MetadataServiceImplCoverageTest {
         assertNull(finalMetadata.ready)
         assertFalse(finalMetadata.public)
         assertEquals("pending", finalMetadata.workflowStateId)
+
+        val duplicate = "mutation(\$id: UUID!, \$slug: String!) { metadata { duplicate(id: \$id, version: 1, name: \"Copy of Revised\", slug: \$slug) { id } } }"
+        val duplicateVariables = buildJsonObject {
+            put("id", id.toString())
+            put("slug", "custom-article")
+        }
+        assertTrue(execute(duplicate, duplicateVariables, auth(false)).errors.isNotEmpty())
+        val duplicated = execute(duplicate, duplicateVariables)
+        assertTrue(duplicated.errors.isEmpty(), duplicated.errors.toString())
+        val copyId = UUID.parse(requireNotNull(duplicated.data).jsonObject.getValue("metadata")
+            .jsonObject.getValue("duplicate").jsonObject.getValue("id").jsonPrimitive.content)
+        assertNotEquals(id, copyId)
+        val copyDocument = assertNotNull(withRequest { documents.getDocument(copyId, 1) })
+        assertEquals("Copy of Revised", copyDocument.title)
+        assertEquals(template.id, copyDocument.templateMetadataId)
+        assertEquals(MarkdownConverter.fromMarkdown(markdown.replaceFirst("# Revised", "# Copy of Revised")), copyDocument.content)
+        assertEquals(finalDocument.content, withRequest { documents.getDocument(id, 1) }?.content)
+        assertEquals("custom-article", withRequest { slugs.getMetadataSlug(copyId) })
+        val collision = execute(duplicate, duplicateVariables)
+        assertTrue(collision.errors.any { "Slug already exists" in it.message }, collision.errors.toString())
+        assertEquals(copyId, withRequest { slugs.get("custom-article") }?.metadataId)
+        val copyCount = withRequest {
+            connection().useStatement("select count(*) from metadata where name = 'Copy of Revised'") { statement ->
+                statement.executeQuery().use { result -> result.next(); result.getInt(1) }
+            }
+        }
+        assertEquals(1, copyCount)
     }
 
     @Test
@@ -1680,6 +1726,136 @@ class MetadataServiceImplCoverageTest {
     }
 
     // ── add() ─────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `duplicate guide copies its documents and rolls back failed collection writes`() = runTest(timeout = kotlin.time.Duration.parse("60s")) {
+        val documents = DocumentRepositoryImpl()
+        val guides = GuideServiceImpl(GuideRepositoryImpl(), GuideStepRepositoryImpl(), GuideStepModuleRepositoryImpl())
+        coEvery { documentService.addDocument(any(), any(), any()) } coAnswers {
+            documents.add(thirdArg<DocumentInput>().toDocument(firstArg(), secondArg()))
+        }
+        coEvery { documentService.getDocument(any(), any()) } coAnswers {
+            documents.getByMetadataIdAndVersion(firstArg(), secondArg())
+        }
+        coEvery { guideService.addGuide(any(), any(), any()) } coAnswers {
+            guides.addGuide(firstArg(), secondArg(), thirdArg())
+        }
+        coEvery { guideService.getGuide(any(), any()) } coAnswers { guides.getGuide(firstArg(), secondArg()) }
+        coEvery { guideService.getGuideSteps(any(), any(), null, null) } coAnswers {
+            guides.getGuideSteps(firstArg(), secondArg())
+        }
+        coEvery { guideService.getGuideStepModules(any(), any(), any()) } coAnswers {
+            guides.getGuideStepModules(firstArg(), secondArg(), thirdArg())
+        }
+
+        fun document(name: String, type: String) = MetadataInput(
+            name = name,
+            languageTag = "en",
+            contentType = type,
+            document = DocumentInput(title = name, content = MarkdownConverter.fromMarkdown("# $name\n\nBody of $name")),
+        )
+        val source = withRequest {
+            service.add(null, null, document("Guide", "bosca/v-guide").copy(
+                guide = GuideInput(
+                    guideType = GuideType.CALENDAR_PROGRESS,
+                    rrule = "DTSTART:20261201T000000Z\nRRULE:FREQ=DAILY;COUNT=2",
+                    steps = listOf(
+                        GuideStepInput(
+                            metadata = document("First Step", "bosca/v-guide-step"),
+                            modules = listOf(
+                                GuideStepModuleInput(metadata = document("First Module", "bosca/v-guide-step-module")),
+                                GuideStepModuleInput(metadata = document("Second Module", "bosca/v-guide-step-module")),
+                            ),
+                        ),
+                        GuideStepInput(metadata = document("Second Step", "bosca/v-guide-step"), modules = emptyList()),
+                    ),
+                    templateMetadataId = null,
+                    templateMetadataVersion = null,
+                ),
+            ))
+        }
+        val memberships = CollectionItemRepositoryImpl()
+        val collections = CollectionRepositoryImpl()
+        val parents = withRequest {
+            transaction {
+                listOf("Library", "Courses").map { name ->
+                    val parent = collections.add(Collection(
+                        name = name,
+                        languageTag = "en",
+                        workflowStateId = "pending",
+                        attributes = JsonObject(emptyMap()),
+                    ))
+                    memberships.add(CollectionItem(
+                        collectionId = parent.id,
+                        childMetadataId = source.id,
+                        attributes = buildJsonObject { put("placement", name) },
+                    ))
+                    parent
+                }
+            }
+        }
+        coEvery { collectionService.getCollectionMetadataItem(any(), source.id) } coAnswers {
+            requireNotNull(memberships.getCollectionMetadataItem(firstArg(), source.id))
+        }
+        var failLastMembership = true
+        coEvery { collectionService.addMetadataItem(any(), any(), any()) } coAnswers {
+            val parent = firstArg<UUID>()
+            memberships.add(CollectionItem(collectionId = parent, childMetadataId = secondArg(), attributes = thirdArg()))
+            if (failLastMembership && parent == parents.last().id) error("Injected collection write failure")
+        }
+        suspend fun rowCounts() = withRequest {
+            listOf("metadata", "documents", "guides", "guide_steps", "guide_step_modules", "collection_items").map { table ->
+                connection().useStatement("select count(*) from $table") { statement ->
+                    statement.executeQuery().use { result -> result.next(); result.getLong(1) }
+                }
+            }
+        }
+        val originalCounts = rowCounts()
+        val failure = assertFailsWith<IllegalStateException> {
+            withRequest { service.duplicate(source, "Guide copy", null, parents) {} }
+        }
+        assertEquals("Injected collection write failure", failure.message)
+        assertEquals(originalCounts, rowCounts())
+        failLastMembership = false
+
+        val checkedDocuments = mutableListOf<UUID>()
+        val copy = withRequest { service.duplicate(source, " Guide copy ", null, parents) { checkedDocuments.add(it.id) } }
+        assertNotEquals(source.id, copy.id)
+        assertEquals("Guide copy", copy.name)
+        assertFalse(copy.public)
+        assertNull(copy.ready)
+        assertEquals("pending", copy.workflowStateId)
+        withRequest {
+            assertEquals("Guide copy", documents.getByMetadataIdAndVersion(copy.id, copy.version)?.title)
+            val originalGuide = assertNotNull(guides.getGuide(source.id, source.version))
+            val newGuide = assertNotNull(guides.getGuide(copy.id, copy.version))
+            assertEquals(originalGuide.type, newGuide.type)
+            assertEquals(originalGuide.rrule, newGuide.rrule)
+
+            suspend fun childDocuments(guideId: UUID, version: Int): List<Document> =
+                guides.getGuideSteps(guideId, version).flatMap { step ->
+                    val modules = guides.getGuideStepModules(guideId, version, step.id)
+                    listOf(assertNotNull(documents.getByMetadataIdAndVersion(
+                        requireNotNull(step.stepMetadataId), requireNotNull(step.stepMetadataVersion),
+                    ))) + modules.map { module ->
+                        assertNotNull(documents.getByMetadataIdAndVersion(
+                            requireNotNull(module.moduleMetadataId), requireNotNull(module.moduleMetadataVersion),
+                        ))
+                    }
+                }
+
+            val originals = childDocuments(source.id, source.version)
+            val copies = childDocuments(copy.id, copy.version)
+            assertEquals(listOf("First Step", "First Module", "Second Module", "Second Step"), copies.map { it.title })
+            assertEquals(originals.map { it.metadataId }, checkedDocuments)
+            assertEquals(originals.map { it.content }, copies.map { it.content })
+            assertTrue(copies.none { it.metadataId in checkedDocuments })
+            assertEquals(4, copies.map { it.metadataId }.distinct().size)
+            val originalMemberships = memberships.getMetadataParents(source.id).associate { it.collectionId to it.attributes }
+            val copiedMemberships = memberships.getMetadataParents(copy.id).associate { it.collectionId to it.attributes }
+            assertEquals(originalMemberships, copiedMemberships)
+        }
+    }
 
     @Test
     fun `add creates metadata with no parent`() = runTest(timeout = kotlin.time.Duration.parse("60s")) {
