@@ -245,6 +245,7 @@ const documentName = computed(() => {
 const hasUnsavedChanges = computed(() => contentEditorRef.value?.hasUnsavedChanges ?? false)
 const needsSave = computed(() => contentEditorRef.value?.needsSave ?? false)
 const saving = computed(() => contentEditorRef.value?.saving ?? false)
+const duplicateModalOpen = ref(false)
 
 // ── Navigation ───────────────────────────────────────────────────────────
 watch(currentPage, (page) => {
@@ -407,6 +408,7 @@ async function onSave() {
   } else {
     toast.error('Failed to save')
   }
+  return ok === true && !hasUnsavedChanges.value
 }
 
 async function onReady() {
@@ -691,6 +693,9 @@ const overflowItems = computed<OverflowMenuItem[]>(() => {
     { id: 'view-metadata', label: 'View Metadata', icon: 'database' },
     { id: 'copy-id', label: 'Copy ID', icon: 'copy' },
   )
+  if (guideMetadata.value) {
+    items.push({ id: 'duplicate', label: 'Duplicate Guide', icon: 'copy', disabled: saving.value })
+  }
   if (canUnpublish.value) {
     items.push({ id: 'unpublish', label: 'Unpublish', icon: 'archive' })
   }
@@ -703,8 +708,14 @@ async function onOverflowAction(id: string) {
   if (id === 'view-metadata') navigateTo(`/cms/metadata/${activeMetadata.value?.id ?? guideId}`)
   else if (id === 'comments') navigateTo(`/cms/comments/${activeMetadata.value?.id ?? guideId}`)
   else if (id === 'copy-id') { await navigator.clipboard.writeText(activeMetadata.value?.id ?? guideId); toast.success('Copied') }
+  else if (id === 'duplicate') duplicateModalOpen.value = true
   else if (id === 'unpublish') onUnpublish()
   else if (id === 'delete') deleteModalOpen.value = true
+}
+
+function onGuideDuplicated(id: string) {
+  duplicateModalOpen.value = false
+  return navigateTo(`/cms/guides/${id}`)
 }
 </script>
 
@@ -942,6 +953,17 @@ async function onOverflowAction(id: string) {
       @add="onAddModule"
       @delete="onDeleteModule"
       @save="onReorderModules"
+    />
+
+    <DuplicateContentModal
+      v-if="duplicateModalOpen && guideMetadata"
+      :source="guideMetadata"
+      kind="Guide"
+      :accent="accent"
+      :has-unsaved-changes="hasUnsavedChanges"
+      :save="onSave"
+      @close="duplicateModalOpen = false"
+      @created="onGuideDuplicated"
     />
 
     <GuideProgressModal

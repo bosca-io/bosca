@@ -17,6 +17,7 @@ const { useAsyncQuery, query: gqlQuery, mutation: gqlMutation, useSubscription }
 const { isAdmin, hasGroup, load: loadPersonas } = usePersonas()
 const { commentsEnabled, load: loadFeatures } = useServerFeatures()
 const canModerate = computed(() => commentsEnabled.value && (isAdmin.value || hasGroup('sa')))
+const duplicateModalOpen = ref(false)
 
 const metadataGql = gql`
   query GetMetadata($id: UUID!) {
@@ -657,6 +658,9 @@ const overflowItems = computed<OverflowMenuItem[]>(() => {
   if (m.ready) {
     items.push({ id: 'not-ready', label: 'Mark Not Ready', icon: 'x', disabled: readyLoading.value })
   }
+  if (m.content?.type === 'bosca/v-document') {
+    items.push({ id: 'duplicate', label: 'Duplicate Document', icon: 'copy', disabled: saving.value || slugSaving.value })
+  }
   items.push(
     { id: 'separator-3', label: '', separator: true },
     { id: 'delete', label: 'Delete', icon: 'trash', danger: true }
@@ -699,6 +703,9 @@ async function onOverflowAction(id: string) {
     case 'copy-id':
       await navigator.clipboard.writeText(m.id)
       break
+    case 'duplicate':
+      duplicateModalOpen.value = true
+      break
     case 'view-json':
       window.open(`/graphql?query={content{metadata(id:"${m.id}"){id name attributes}}}`, '_blank')
       break
@@ -709,6 +716,11 @@ async function onOverflowAction(id: string) {
       deleteModalOpen.value = true
       break
   }
+}
+
+function onDocumentDuplicated(id: string) {
+  duplicateModalOpen.value = false
+  return navigateTo(`/cms/editor/${id}`)
 }
 </script>
 
@@ -808,6 +820,17 @@ async function onOverflowAction(id: string) {
         <YDocIntrospection :ydoc="ydoc" />
       </ClientOnly>
     </Modal>
+
+    <DuplicateContentModal
+      v-if="duplicateModalOpen && metadata"
+      :source="metadata"
+      kind="Document"
+      :accent="accent"
+      :has-unsaved-changes="hasUnsavedChanges"
+      :save="async () => await onSave() && !hasUnsavedChanges"
+      @close="duplicateModalOpen = false"
+      @created="onDocumentDuplicated"
+    />
 
     <Modal
       v-if="deleteModalOpen"
