@@ -183,6 +183,7 @@ const documentsGql = gql`
                 attributes
               }
             }
+            deleted
             ready
             public
             publicContent
@@ -219,6 +220,7 @@ interface SearchMetadata {
   modified: string
   attributes: Record<string, unknown> | null
   relationships: SearchMetadataRelationship[]
+  deleted: boolean
   ready: boolean
   public: boolean
   publicContent: boolean
@@ -253,11 +255,8 @@ const { data, status, refresh } = useAsyncQuery<{
   sort,
 })
 
-const docs = computed<SearchMetadata[]>(() =>
-  data.value?.search?.search?.documents
-    ?.map(d => d.metadata)
-    ?.filter((m): m is SearchMetadata => m != null) ?? [],
-)
+const listed = computed(() => listedMetadata(data.value?.search?.search))
+const docs = computed(() => listed.value.items)
 
 const documentsChangesGql = gql`
   subscription DocumentsChangesSub {
@@ -274,7 +273,7 @@ useSubscription<{ metadata?: { id?: string } }>(documentsChangesGql, {}, (event)
   }
 })
 
-const totalHits = computed(() => data.value?.search?.search?.estimatedHits ?? 0)
+const totalHits = computed(() => listed.value.total)
 const totalPages = computed(() => Math.ceil(totalHits.value / limit.value))
 const currentPage = computed(() => Math.floor(offset.value / limit.value) + 1)
 const isLoading = computed(() => status.value === 'pending')
