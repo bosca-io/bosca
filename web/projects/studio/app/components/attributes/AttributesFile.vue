@@ -103,6 +103,40 @@ onUnmounted(() => {
   props.attribute.removeListener(onAttributeChanged)
 })
 
+// ── YouTube ID ──────────────────────────────────────────────────────────────
+// The attribute holds the attributes of the link to the video, and only videos
+// attached through the asset selector have their YouTube ID copied there. For
+// any other video the ID is read from the video itself. It is only used for
+// playback, never written back, so opening a document doesn't change it.
+const getYouTubeIdGql = gql`
+  query GetFileAttrYouTubeId($id: UUID!) {
+    content { metadata(id: $id) { id attributes } }
+  }
+`
+
+const youtubeId = ref<string | null>(null)
+
+const youtubeSource = computed(() => {
+  const meta = props.attribute.metadata
+  if (!meta?.id || meta.contentType !== 'bosca/x-youtube-video') return null
+  return { id: meta.id, linkedId: (meta.attributes?.['youtube.id'] as string | undefined) || null }
+})
+
+watch([() => youtubeSource.value?.id, () => youtubeSource.value?.linkedId], async ([id, linkedId], _previous, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  youtubeId.value = linkedId ?? null
+  if (!id || linkedId) return
+  try {
+    const data = await gqlQuery<{
+      content: { metadata: { attributes: Record<string, unknown> | null } | null }
+    }>(getYouTubeIdGql, { id })
+    if (!stale) youtubeId.value = (data?.content?.metadata?.attributes?.['youtube.id'] as string | undefined) || null
+  } catch (e) {
+    console.error('Failed to load the YouTube ID', e)
+  }
+}, { immediate: true })
+
 const fileUrl = computed(() => {
   const meta = props.attribute.metadata
   if (!meta?.id) return null
@@ -119,7 +153,9 @@ const reconstructedMetadata = computed(() => {
     id: meta.id,
     name: meta.name ?? '',
     content: { type: meta.contentType ?? null },
-    attributes: meta.attributes ?? {},
+    attributes: youtubeId.value
+      ? { ...meta.attributes, 'youtube.id': youtubeId.value }
+      : meta.attributes ?? {},
     media: null,
   } as unknown as Metadata
 })
@@ -219,7 +255,8 @@ function onClear() {
 
     <div v-if="attribute.metadata?.id && isMedia" class="file-media">
       <ClientOnly>
-        <SMediaPlayer :item="reconstructedMetadata" />
+        <!-- Keyed so the player is rebuilt once the YouTube ID is known. -->
+        <SMediaPlayer :key="youtubeId ?? ''" :item="reconstructedMetadata" />
       </ClientOnly>
       <div class="file-display">
         <span class="file-name">{{ fileName }}</span>

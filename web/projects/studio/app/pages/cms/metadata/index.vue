@@ -178,6 +178,7 @@ const metadataGql = gql`
                 attributes
               }
             }
+            deleted
             ready
             public
             publicContent
@@ -213,6 +214,7 @@ interface SearchMetadata {
   media: { status: string } | null
   categories: Array<{ id: string; name: string }> | null
   relationships: SearchMetadataRelationship[]
+  deleted: boolean
   ready: boolean
   public: boolean
   publicContent: boolean
@@ -237,13 +239,10 @@ const { data, status, refresh } = useAsyncQuery<{
   sort,
 })
 
-const items = computed<SearchMetadata[]>(() =>
-  data.value?.search?.search?.documents
-    ?.map(d => d.metadata)
-    ?.filter((m): m is SearchMetadata => m != null) ?? [],
-)
+const listed = computed(() => listedMetadata(data.value?.search?.search))
+const items = computed(() => listed.value.items)
 
-const totalHits = computed(() => data.value?.search?.search?.estimatedHits ?? 0)
+const totalHits = computed(() => listed.value.total)
 const totalPages = computed(() => Math.ceil(totalHits.value / limit.value))
 const currentPage = computed(() => Math.floor(offset.value / limit.value) + 1)
 const isLoading = computed(() => status.value === 'pending')
