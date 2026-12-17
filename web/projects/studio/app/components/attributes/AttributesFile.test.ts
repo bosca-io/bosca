@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { print } from 'graphql'
 import AttributesFile from './AttributesFile.vue'
 import type { AttributeState } from '~/utils/editor/attribute'
 import type { Uploader } from '~/utils/editor/uploader'
@@ -116,5 +117,76 @@ describe('AttributesFile', () => {
     const wrapper = mountFile(attribute)
     expect(wrapper.find('.file-dropzone').exists()).toBe(false)
     expect(wrapper.find('.file-name').text()).toBe('clip.mp4')
+  })
+
+  describe('YouTube videos', () => {
+    function youtubeVideo(id: string, attributes: Record<string, unknown> = {}) {
+      return { id, name: 'New Metadata', relationship: 'video.featured', contentType: 'bosca/x-youtube-video', attributes }
+    }
+
+    function playerYouTubeId(wrapper: VueWrapper) {
+      const player = wrapper.findComponent('.mock-player') as VueWrapper
+      return (player.props() as { item: { attributes: Record<string, unknown> } }).item.attributes['youtube.id']
+    }
+
+    function youtubeIdQueries() {
+      return mockGqlQuery.mock.calls.filter(([document]) => print(document).includes('GetFileAttrYouTubeId'))
+    }
+
+    afterEach(() => {
+      mockGqlQuery.mockReset().mockResolvedValue({ content: { metadata: null } })
+    })
+
+    it('plays a video whose link has no YouTube ID, without changing the link', async () => {
+      mockGqlQuery.mockResolvedValue({ content: { metadata: { id: 'video-1', attributes: { 'youtube.id': 'F3FfiEMfmiI' } } } })
+      const attribute = makeAttribute({ metadata: youtubeVideo('video-1') })
+      const wrapper = mountFile(attribute)
+      const before = wrapper.find('.mock-player').element
+      await flushPromises()
+
+      expect(youtubeIdQueries().map(([, variables]) => variables)).toEqual([{ id: 'video-1' }])
+      expect(playerYouTubeId(wrapper)).toBe('F3FfiEMfmiI')
+      // SMediaPlayer can't start on an ID that arrives after it mounts, so it has to be a new one.
+      expect(wrapper.find('.mock-player').element).not.toBe(before)
+      expect(attribute.metadata).toEqual(youtubeVideo('video-1'))
+    })
+
+    it('uses the YouTube ID on the link without looking up the video', async () => {
+      const wrapper = mountFile(makeAttribute({ metadata: youtubeVideo('video-1', { 'youtube.id': 'dQw4w9WgXcQ' }) }))
+      await flushPromises()
+      expect(playerYouTubeId(wrapper)).toBe('dQw4w9WgXcQ')
+      expect(youtubeIdQueries()).toHaveLength(0)
+    })
+
+    it('does not look up a YouTube ID for other files', async () => {
+      mountFile(makeAttribute({ metadata: { id: 'clip-1', name: 'clip.mp4', contentType: 'video/mp4', attributes: {} } }))
+      await flushPromises()
+      expect(youtubeIdQueries()).toHaveLength(0)
+    })
+
+    it('ignores a lookup that finishes after the video was replaced', async () => {
+      const lookups: Record<string, (_result: unknown) => void> = {}
+      mockGqlQuery.mockImplementation((document, { id }) => print(document).includes('GetFileAttrYouTubeId')
+        ? new Promise((resolve) => { lookups[id] = resolve })
+        : Promise.resolve({ content: { metadata: null } }))
+      const result = (youtubeId: string) => ({ content: { metadata: { attributes: { 'youtube.id': youtubeId } } } })
+      const wrapper = mountFile(makeAttribute({ metadata: youtubeVideo('old') }))
+      await wrapper.setProps({ attribute: makeAttribute({ metadata: youtubeVideo('new') }) })
+      lookups.new!(result('newVideoId1'))
+      lookups.old!(result('oldVideoId1'))
+      await flushPromises()
+      expect(playerYouTubeId(wrapper)).toBe('newVideoId1')
+    })
+
+    it('still shows the video name and actions when the lookup fails', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockGqlQuery.mockRejectedValue(new Error('offline'))
+      const wrapper = mountFile(makeAttribute({ metadata: youtubeVideo('video-1') }))
+      await flushPromises()
+      expect(wrapper.find('.file-name').text()).toBe('New Metadata')
+      expect(wrapper.text()).toContain('Clear')
+      expect(error).toHaveBeenCalled()
+      error.mockRestore()
+    })
   })
 })
